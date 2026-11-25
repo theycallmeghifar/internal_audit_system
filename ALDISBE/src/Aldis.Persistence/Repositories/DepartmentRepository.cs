@@ -91,14 +91,14 @@ public class DepartmentRepository : IDepartmentRepository
             await connection.OpenAsync(cancellationToken);
 
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT sp_update_department(@p_id, @p_code, @p_name, @p_head_user_id, @p_update_by);";
+        command.CommandText = "SELECT sp_update_department(@p_id, @p_code, @p_name, @p_head_user_id::int, @p_update_by);";
         command.CommandType = CommandType.Text;
 
-        AddParameter(command, "@p_id", id);
-        AddParameter(command, "@p_code", request.Code);
-        AddParameter(command, "@p_name", request.Name);
-        AddParameter(command, "@p_head_user_id", request.HeadUserId > 0 ? request.HeadUserId.Value : DBNull.Value);
-        AddParameter(command, "@p_update_by", string.IsNullOrWhiteSpace(request.UpdateBy) ? "system" : request.UpdateBy);
+        AddParameter(command, "@p_id", id, DbType.Int32);
+        AddParameter(command, "@p_code", request.Code, DbType.String);
+        AddParameter(command, "@p_name", request.Name, DbType.String);
+        AddParameter(command, "@p_head_user_id", request.HeadUserId > 0 ? request.HeadUserId.Value : DBNull.Value, DbType.Int32);
+        AddParameter(command, "@p_update_by", string.IsNullOrWhiteSpace(request.UpdateBy) ? "system" : request.UpdateBy, DbType.String);
 
         var result = await command.ExecuteScalarAsync(cancellationToken);
         return Convert.ToBoolean(result);
@@ -130,23 +130,27 @@ public class DepartmentRepository : IDepartmentRepository
             await connection.OpenAsync(cancellationToken);
 
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT sp_create_department(@p_code, @p_name, @p_head_user_id, @p_created_by);";
+        command.CommandText = "SELECT sp_create_department(@p_code, @p_name, @p_head_user_id::int, @p_created_by);";
         command.CommandType = CommandType.Text;
 
-        AddParameter(command, "@p_code", request.Code);
-        AddParameter(command, "@p_name", request.Name);
-        AddParameter(command, "@p_head_user_id", request.HeadUserId > 0 ? request.HeadUserId.Value : DBNull.Value);
-        AddParameter(command, "@p_created_by", string.IsNullOrWhiteSpace(request.CreatedBy) ? "system" : request.CreatedBy);
+        AddParameter(command, "@p_code", request.Code, DbType.String);
+        AddParameter(command, "@p_name", request.Name, DbType.String);
+        AddParameter(command, "@p_head_user_id", request.HeadUserId > 0 ? request.HeadUserId.Value : DBNull.Value, DbType.Int32);
+        AddParameter(command, "@p_created_by", string.IsNullOrWhiteSpace(request.CreatedBy) ? "system" : request.CreatedBy, DbType.String);
 
         var result = await command.ExecuteScalarAsync(cancellationToken);
         return Convert.ToInt32(result);
     }
 
-    private static void AddParameter(DbCommand command, string name, object value)
+    private static void AddParameter(DbCommand command, string name, object value, DbType? dbType = null)
     {
         var parameter = command.CreateParameter();
         parameter.ParameterName = name;
         parameter.Value = value;
+        if (dbType.HasValue)
+        {
+            parameter.DbType = dbType.Value;
+        }
         command.Parameters.Add(parameter);
     }
 }

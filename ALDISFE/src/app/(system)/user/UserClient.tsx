@@ -7,10 +7,12 @@ import {
   createUserApi,
   updateUserApi,
   deleteUserApi,
-  getDepartmentsApi,
   UserItem,
+} from "@/lib/api/userApi";
+import {
+  getDepartmentsApi,
   DepartmentItem,
-} from "@/lib/api";
+} from "@/lib/api/departmentApi";
 import Swal from "sweetalert2";
 
 type ModalMode = "add" | "edit" | null;
@@ -73,13 +75,21 @@ export default function UserClient() {
 
   const isModalOpen = modalMode !== null;
 
-  const loadData = async () => {
+  const loadData = async (showLoading = false) => {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       const [userData, deptData] = await Promise.all([
         getUsersApi(),
         getDepartmentsApi(),
       ]);
+
+      if (dataTableRef.current) {
+        try {
+          dataTableRef.current.destroy();
+        } catch {}
+        dataTableRef.current = null;
+      }
+
       setUsers(userData.filter((u) => u.isActive));
       setDepartments(deptData.filter((d) => d.isActive));
     } catch (err: unknown) {
@@ -91,7 +101,7 @@ export default function UserClient() {
   };
 
   useEffect(() => {
-    loadData();
+    loadData(true);
   }, []);
 
   function openAddModal() {
@@ -263,7 +273,7 @@ export default function UserClient() {
         dataTableRef.current = null;
       }
     };
-  }, [users, loading]);
+  }, [users]);
 
   return (
     <>
@@ -295,7 +305,7 @@ export default function UserClient() {
             <button
               type="button"
               className="mb-2 btn btn-outline-primary"
-              onClick={loadData}
+              onClick={() => loadData(true)}
               disabled={loading}
             >
               <i className="pe-7s-refresh mr-1"></i> Refresh
@@ -308,7 +318,7 @@ export default function UserClient() {
         <div className="col">
           <div className="main-card card">
             <div className="card-body">
-              {loading ? (
+              {loading && users.length === 0 ? (
                 <div className="text-center py-5">
                   <div className="spinner-border text-primary" role="status">
                     <span className="sr-only">Loading...</span>
@@ -316,72 +326,74 @@ export default function UserClient() {
                   <p className="mt-2 text-muted">Memuat data user...</p>
                 </div>
               ) : (
-                <table
-                  ref={tableRef}
-                  data-datatable={users.length > 0 ? "true" : undefined}
-                  style={{ width: "100%" }}
-                  className="table table-hover table-striped table-bordered"
-                >
-                  <thead>
-                    <tr>
-                      <th style={{ width: 40 }}>No</th>
-                      <th>Employee ID</th>
-                      <th>Fullname</th>
-                      <th>Nickname</th>
-                      <th>Email</th>
-                      <th>Department</th>
-                      <th>Job Level</th>
-                      <th>Job Title</th>
-                      <th>Role</th>
-                      <th className="text-center" style={{ width: 100 }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {users.map((user, index) => (
-                      <tr key={user.id}>
-                        <td>{index + 1}</td>
-                        <td><strong>{user.employeeId}</strong></td>
-                        <td>{user.fullname}</td>
-                        <td>{user.nickname || "-"}</td>
-                        <td>{user.email}</td>
-                        <td>{user.departmentName || "-"}</td>
-                        <td>{user.jobLevel || "-"}</td>
-                        <td>{user.jobTitle || "-"}</td>
-                        <td>
-                          <span
-                            className={`badge badge-${
-                              user.role?.toLowerCase() === "administrator"
-                                ? "danger"
-                                : "info"
-                            }`}
-                          >
-                            {user.role || "User"}
-                          </span>
-                        </td>
-                        <td className="text-center">
-                          <div className="d-flex justify-content-center align-items-center">
-                            <button
-                              type="button"
-                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
-                              title="Edit User"
-                              onClick={() => openEditModal(user)}
-                            >
-                              <i className="lnr-pencil" />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
-                              title="Delete User"
-                              onClick={() => handleDelete(user)}
-                            >
-                              <i className="lnr-trash" />
-                            </button>
-                          </div>
-                        </td>
+                <div className="table-responsive">
+                  <table
+                    ref={tableRef}
+                    data-datatable={users.length > 0 ? "true" : undefined}
+                    style={{ width: "100%" }}
+                    className="table table-hover table-striped table-bordered"
+                  >
+                    <thead>
+                      <tr>
+                        <th style={{ width: 40 }}>No</th>
+                        <th>Employee ID</th>
+                        <th>Fullname</th>
+                        <th>Nickname</th>
+                        <th>Email</th>
+                        <th>Department</th>
+                        <th>Job Level</th>
+                        <th>Job Title</th>
+                        <th>Role</th>
+                        <th className="text-center" style={{ width: 100 }}>Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {users.map((user, index) => (
+                        <tr key={user.id}>
+                          <td>{index + 1}</td>
+                          <td><strong>{user.employeeId}</strong></td>
+                          <td>{user.fullname}</td>
+                          <td>{user.nickname || "-"}</td>
+                          <td>{user.email}</td>
+                          <td>{user.departmentName || "-"}</td>
+                          <td>{user.jobLevel || "-"}</td>
+                          <td>{user.jobTitle || "-"}</td>
+                          <td>
+                            <span
+                              className={`badge badge-${
+                                user.role?.toLowerCase() === "administrator"
+                                  ? "danger"
+                                  : "info"
+                              }`}
+                            >
+                              {user.role || "User"}
+                            </span>
+                          </td>
+                          <td className="text-center">
+                            <div className="d-flex justify-content-center align-items-center">
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
+                                title="Edit User"
+                                onClick={() => openEditModal(user)}
+                              >
+                                <i className="lnr-pencil" />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
+                                title="Delete User"
+                                onClick={() => handleDelete(user)}
+                              >
+                                <i className="lnr-trash" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>

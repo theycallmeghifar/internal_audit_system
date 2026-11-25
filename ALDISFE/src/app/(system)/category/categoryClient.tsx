@@ -8,7 +8,7 @@ import {
   updateIsoCategoryApi,
   deleteIsoCategoryApi,
   IsoCategoryItem,
-} from "@/lib/api";
+} from "@/lib/api/categoryApi";
 import Swal from "sweetalert2";
 
 type ModalMode = "add" | "edit" | null;
@@ -56,10 +56,18 @@ export default function CategoryClient() {
 
   const isModalOpen = modalMode !== null;
 
-  const loadData = async () => {
+  const loadData = async (showLoading = false) => {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       const data = await getIsoCategoriesApi();
+
+      if (dataTableRef.current) {
+        try {
+          dataTableRef.current.destroy();
+        } catch {}
+        dataTableRef.current = null;
+      }
+
       setCategories(data.filter((c) => c.isActive));
     } catch (err: unknown) {
       const msg = err instanceof Error ? err.message : "Gagal memuat kategori ISO.";
@@ -70,7 +78,7 @@ export default function CategoryClient() {
   };
 
   useEffect(() => {
-    loadData();
+    loadData(true);
   }, []);
 
   function openAddModal() {
@@ -221,7 +229,7 @@ export default function CategoryClient() {
         dataTableRef.current = null;
       }
     };
-  }, [categories, loading]);
+  }, [categories]);
 
   return (
     <>
@@ -253,7 +261,7 @@ export default function CategoryClient() {
             <button
               type="button"
               className="mb-2 btn btn-outline-primary"
-              onClick={loadData}
+              onClick={() => loadData(true)}
               disabled={loading}
             >
               <i className="pe-7s-refresh mr-1"></i> Refresh
@@ -266,7 +274,7 @@ export default function CategoryClient() {
         <div className="col">
           <div className="main-card card">
             <div className="card-body">
-              {loading ? (
+              {loading && categories.length === 0 ? (
                 <div className="text-center py-5">
                   <div className="spinner-border text-primary" role="status">
                     <span className="sr-only">Loading...</span>
@@ -274,48 +282,50 @@ export default function CategoryClient() {
                   <p className="mt-2 text-muted">Memuat data kategori ISO...</p>
                 </div>
               ) : (
-                <table
-                  ref={tableRef}
-                  data-datatable={categories.length > 0 ? "true" : undefined}
-                  style={{ width: "100%" }}
-                  className="table table-hover table-striped table-bordered"
-                >
-                  <thead>
-                    <tr>
-                      <th style={{ width: 60 }}>No</th>
-                      <th>Category Name</th>
-                      <th className="text-center" style={{ width: 120 }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {categories.map((cat, index) => (
-                      <tr key={cat.id}>
-                        <td>{index + 1}</td>
-                        <td><strong>{cat.name}</strong></td>
-                        <td className="text-center">
-                          <div className="d-flex justify-content-center align-items-center">
-                            <button
-                              type="button"
-                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
-                              title="Edit Category"
-                              onClick={() => openEditModal(cat)}
-                            >
-                              <i className="lnr-pencil" />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
-                              title="Delete Category"
-                              onClick={() => handleDelete(cat)}
-                            >
-                              <i className="lnr-trash" />
-                            </button>
-                          </div>
-                        </td>
+                <div className="table-responsive">
+                  <table
+                    ref={tableRef}
+                    data-datatable={categories.length > 0 ? "true" : undefined}
+                    style={{ width: "100%" }}
+                    className="table table-hover table-striped table-bordered"
+                  >
+                    <thead>
+                      <tr>
+                        <th style={{ width: 60 }}>No</th>
+                        <th>Category Name</th>
+                        <th className="text-center" style={{ width: 120 }}>Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {categories.map((cat, index) => (
+                        <tr key={cat.id}>
+                          <td>{index + 1}</td>
+                          <td><strong>{cat.name}</strong></td>
+                          <td className="text-center">
+                            <div className="d-flex justify-content-center align-items-center">
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
+                                title="Edit Category"
+                                onClick={() => openEditModal(cat)}
+                              >
+                                <i className="lnr-pencil" />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
+                                title="Delete Category"
+                                onClick={() => handleDelete(cat)}
+                              >
+                                <i className="lnr-trash" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>

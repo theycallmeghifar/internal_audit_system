@@ -13,12 +13,13 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileDropdownRef = useRef<HTMLDivElement>(null);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
-  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
-    if (typeof window !== "undefined") {
-      return getAuthUser();
-    }
-    return null;
-  });
+  const [mounted, setMounted] = useState(false);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(null);
+
+  useEffect(() => {
+    setMounted(true);
+    setCurrentUser(getAuthUser());
+  }, []);
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -152,8 +153,12 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
               <div className="widget-content p-0">
                 <div className="widget-content-wrapper">
                   <div className="widget-content-left mr-3 header-user-info text-center">
-                    <div className="widget-heading">Alina Mcloughlin</div>
-                    <div className="widget-subheading">Administrator</div>
+                    <div className="widget-heading">
+                      {mounted && currentUser?.fullname ? currentUser.fullname : "Admin"}
+                    </div>
+                    <div className="widget-subheading">
+                      {mounted && currentUser?.role ? currentUser.role : "Administrator"}
+                    </div>
                   </div>
 
                   <div className="widget-content-left">
@@ -169,8 +174,11 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
                         onClick={() => setIsProfileOpen((prev) => !prev)}
                       >
                         <div className="avatar-icon-wrapper avatar-icon-md">
-                          <div className="avatar-icon rounded-circle bg-primary text-white d-flex align-items-center justify-content-center">
-                            {currentUser?.fullname
+                          <div
+                            suppressHydrationWarning
+                            className="avatar-icon rounded-circle bg-primary text-white d-flex align-items-center justify-content-center"
+                          >
+                            {mounted && currentUser?.fullname
                               ? currentUser.fullname
                                   .split(" ")
                                   .filter(Boolean)
@@ -196,8 +204,11 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
                               <div className="widget-content p-0">
                                 <div className="widget-content-wrapper">
                                   <div className="widget-content-left mr-3">
-                                    <div className="avatar-icon rounded-circle bg-white text-primary d-flex align-items-center justify-content-center">
-                                      {currentUser?.fullname
+                                    <div
+                                      suppressHydrationWarning
+                                      className="avatar-icon rounded-circle bg-white text-primary d-flex align-items-center justify-content-center"
+                                    >
+                                      {mounted && currentUser?.fullname
                                         ? currentUser.fullname
                                             .split(" ")
                                             .filter(Boolean)
@@ -210,10 +221,10 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
                                   </div>
                                   <div className="widget-content-left">
                                     <div className="widget-heading">
-                                      {currentUser?.fullname || "Admin Aldis"}
+                                      {mounted && currentUser?.fullname ? currentUser.fullname : "Admin Aldis"}
                                     </div>
                                     <div className="widget-subheading opacity-8">
-                                      {currentUser?.role || "Administrator"}
+                                      {mounted && currentUser?.role ? currentUser.role : "Administrator"}
                                     </div>
                                   </div>
                                 </div>

@@ -31,7 +31,7 @@ export default function ForgotPasswordClient() {
     setIsLoading(true);
 
     try {
-      const msg = await forgotPasswordApi(email);
+      const msg = await forgotPasswordApi(email.trim());
       setSuccessMessage(msg);
       setStep("otp");
     } catch (err: unknown) {
@@ -52,7 +52,7 @@ export default function ForgotPasswordClient() {
     setIsLoading(true);
 
     try {
-      await verifyOtpApi(email, otpCode);
+      await verifyOtpApi(email.trim(), otpCode.trim());
       setSuccessMessage("Kode verifikasi valid. Silakan buat kata sandi baru.");
       setStep("reset");
     } catch (err: unknown) {
@@ -85,8 +85,8 @@ export default function ForgotPasswordClient() {
 
     try {
       const msg = await resetPasswordApi(
-        email,
-        otpCode,
+        email.trim(),
+        otpCode.trim(),
         newPassword,
         confirmPassword
       );

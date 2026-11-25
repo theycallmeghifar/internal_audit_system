@@ -7,10 +7,9 @@ import {
   createDepartmentApi,
   updateDepartmentApi,
   deleteDepartmentApi,
-  getUsersApi,
   DepartmentItem,
-  UserItem,
-} from "@/lib/api";
+} from "@/lib/api/departmentApi";
+import { getUsersApi, UserItem } from "@/lib/api/userApi";
 import Swal from "sweetalert2";
 
 type ModalMode = "add" | "edit" | null;
@@ -63,13 +62,21 @@ export default function DepartmentClient() {
 
   const isModalOpen = modalMode !== null;
 
-  const loadData = async () => {
+  const loadData = async (showLoading = false) => {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       const [deptData, userData] = await Promise.all([
         getDepartmentsApi(),
         getUsersApi(),
       ]);
+
+      if (dataTableRef.current) {
+        try {
+          dataTableRef.current.destroy();
+        } catch {}
+        dataTableRef.current = null;
+      }
+
       setDepartments(deptData.filter((d) => d.isActive));
       setUsers(userData.filter((u) => u.isActive));
     } catch (err: unknown) {
@@ -81,7 +88,7 @@ export default function DepartmentClient() {
   };
 
   useEffect(() => {
-    loadData();
+    loadData(true);
   }, []);
 
   function openAddModal() {
@@ -238,7 +245,7 @@ export default function DepartmentClient() {
         dataTableRef.current = null;
       }
     };
-  }, [departments, loading]);
+  }, [departments]);
 
   return (
     <>
@@ -270,7 +277,7 @@ export default function DepartmentClient() {
             <button
               type="button"
               className="mb-2 btn btn-outline-primary"
-              onClick={loadData}
+              onClick={() => loadData(true)}
               disabled={loading}
             >
               <i className="pe-7s-refresh mr-1"></i> Refresh
@@ -283,7 +290,7 @@ export default function DepartmentClient() {
         <div className="col">
           <div className="main-card card">
             <div className="card-body">
-              {loading ? (
+              {loading && departments.length === 0 ? (
                 <div className="text-center py-5">
                   <div className="spinner-border text-primary" role="status">
                     <span className="sr-only">Loading...</span>
@@ -291,54 +298,56 @@ export default function DepartmentClient() {
                   <p className="mt-2 text-muted">Memuat data department...</p>
                 </div>
               ) : (
-                <table
-                  ref={tableRef}
-                  data-datatable={departments.length > 0 ? "true" : undefined}
-                  style={{ width: "100%" }}
-                  className="table table-hover table-striped table-bordered"
-                >
-                  <thead>
-                    <tr>
-                      <th style={{ width: 40 }}>No</th>
-                      <th style={{ width: 120 }}>Code</th>
-                      <th>Name</th>
-                      <th>Dept. Head</th>
-                      <th>Dept. Head Email</th>
-                      <th className="text-center" style={{ width: 100 }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {departments.map((dept, index) => (
-                      <tr key={dept.id}>
-                        <td>{index + 1}</td>
-                        <td><strong>{dept.code}</strong></td>
-                        <td>{dept.name}</td>
-                        <td>{dept.headUserName || "-"}</td>
-                        <td>{dept.headUserEmail || "-"}</td>
-                        <td className="text-center">
-                          <div className="d-flex justify-content-center align-items-center">
-                            <button
-                              type="button"
-                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
-                              title="Edit Department"
-                              onClick={() => openEditModal(dept)}
-                            >
-                              <i className="lnr-pencil" />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
-                              title="Delete Department"
-                              onClick={() => handleDelete(dept)}
-                            >
-                              <i className="lnr-trash" />
-                            </button>
-                          </div>
-                        </td>
+                <div className="table-responsive">
+                  <table
+                    ref={tableRef}
+                    data-datatable={departments.length > 0 ? "true" : undefined}
+                    style={{ width: "100%" }}
+                    className="table table-hover table-striped table-bordered"
+                  >
+                    <thead>
+                      <tr>
+                        <th style={{ width: 40 }}>No</th>
+                        <th style={{ width: 120 }}>Code</th>
+                        <th>Name</th>
+                        <th>Dept. Head</th>
+                        <th>Dept. Head Email</th>
+                        <th className="text-center" style={{ width: 100 }}>Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {departments.map((dept, index) => (
+                        <tr key={dept.id}>
+                          <td>{index + 1}</td>
+                          <td><strong>{dept.code}</strong></td>
+                          <td>{dept.name}</td>
+                          <td>{dept.headUserName || "-"}</td>
+                          <td>{dept.headUserEmail || "-"}</td>
+                          <td className="text-center">
+                            <div className="d-flex justify-content-center align-items-center">
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
+                                title="Edit Department"
+                                onClick={() => openEditModal(dept)}
+                              >
+                                <i className="lnr-pencil" />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
+                                title="Delete Department"
+                                onClick={() => handleDelete(dept)}
+                              >
+                                <i className="lnr-trash" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>

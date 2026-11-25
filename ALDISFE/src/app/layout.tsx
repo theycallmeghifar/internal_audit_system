@@ -16,8 +16,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="id">
+    <html lang="id" className="notranslate" translate="no">
       <head>
+        <meta name="google" content="notranslate" />
         <link rel="stylesheet" href="/assets/css/base.min.css" />
         <link rel="stylesheet" href="/assets/css/select2.min.css" />
       </head>

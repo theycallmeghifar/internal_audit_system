@@ -100,19 +100,19 @@ public class UserRepository : IUserRepository
             await connection.OpenAsync(cancellationToken);
 
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT sp_update_user(@p_id, @p_employee_id, @p_fullname, @p_nickname, @p_email, @p_department_id, @p_job_level, @p_job_title, @p_role, @p_update_by);";
+        command.CommandText = "SELECT sp_update_user(@p_id, @p_employee_id, @p_fullname, @p_nickname, @p_email, @p_department_id::int, @p_job_level, @p_job_title, @p_role, @p_update_by);";
         command.CommandType = CommandType.Text;
 
-        AddParameter(command, "@p_id", id);
-        AddParameter(command, "@p_employee_id", request.EmployeeId);
-        AddParameter(command, "@p_fullname", request.Fullname);
-        AddParameter(command, "@p_nickname", (object?)request.Nickname ?? DBNull.Value);
-        AddParameter(command, "@p_email", request.Email);
-        AddParameter(command, "@p_department_id", request.DepartmentId > 0 ? request.DepartmentId.Value : DBNull.Value);
-        AddParameter(command, "@p_job_level", (object?)request.JobLevel ?? DBNull.Value);
-        AddParameter(command, "@p_job_title", (object?)request.JobTitle ?? DBNull.Value);
-        AddParameter(command, "@p_role", (object?)request.Role ?? DBNull.Value);
-        AddParameter(command, "@p_update_by", string.IsNullOrWhiteSpace(request.UpdateBy) ? "system" : request.UpdateBy);
+        AddParameter(command, "@p_id", id, DbType.Int32);
+        AddParameter(command, "@p_employee_id", request.EmployeeId, DbType.String);
+        AddParameter(command, "@p_fullname", request.Fullname, DbType.String);
+        AddParameter(command, "@p_nickname", (object?)request.Nickname ?? DBNull.Value, DbType.String);
+        AddParameter(command, "@p_email", request.Email, DbType.String);
+        AddParameter(command, "@p_department_id", request.DepartmentId > 0 ? request.DepartmentId.Value : DBNull.Value, DbType.Int32);
+        AddParameter(command, "@p_job_level", (object?)request.JobLevel ?? DBNull.Value, DbType.String);
+        AddParameter(command, "@p_job_title", (object?)request.JobTitle ?? DBNull.Value, DbType.String);
+        AddParameter(command, "@p_role", (object?)request.Role ?? DBNull.Value, DbType.String);
+        AddParameter(command, "@p_update_by", string.IsNullOrWhiteSpace(request.UpdateBy) ? "system" : request.UpdateBy, DbType.String);
 
         var result = await command.ExecuteScalarAsync(cancellationToken);
         return Convert.ToBoolean(result);
@@ -144,19 +144,19 @@ public class UserRepository : IUserRepository
             await connection.OpenAsync(cancellationToken);
 
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT sp_create_user(@p_employee_id, @p_fullname, @p_nickname, @p_email, @p_department_id, @p_job_level, @p_job_title, @p_role, @p_created_by, @p_password_hash);";
+        command.CommandText = "SELECT sp_create_user(@p_employee_id, @p_fullname, @p_nickname, @p_email, @p_department_id::int, @p_job_level, @p_job_title, @p_role, @p_created_by, @p_password_hash);";
         command.CommandType = CommandType.Text;
 
-        AddParameter(command, "@p_employee_id", request.EmployeeId);
-        AddParameter(command, "@p_fullname", request.Fullname);
-        AddParameter(command, "@p_nickname", (object?)request.Nickname ?? DBNull.Value);
-        AddParameter(command, "@p_email", request.Email);
-        AddParameter(command, "@p_department_id", request.DepartmentId > 0 ? request.DepartmentId.Value : DBNull.Value);
-        AddParameter(command, "@p_job_level", (object?)request.JobLevel ?? DBNull.Value);
-        AddParameter(command, "@p_job_title", (object?)request.JobTitle ?? DBNull.Value);
-        AddParameter(command, "@p_role", (object?)request.Role ?? DBNull.Value);
-        AddParameter(command, "@p_created_by", string.IsNullOrWhiteSpace(request.CreatedBy) ? "system" : request.CreatedBy);
-        AddParameter(command, "@p_password_hash", (object?)passwordHash ?? DBNull.Value);
+        AddParameter(command, "@p_employee_id", request.EmployeeId, DbType.String);
+        AddParameter(command, "@p_fullname", request.Fullname, DbType.String);
+        AddParameter(command, "@p_nickname", (object?)request.Nickname ?? DBNull.Value, DbType.String);
+        AddParameter(command, "@p_email", request.Email, DbType.String);
+        AddParameter(command, "@p_department_id", request.DepartmentId > 0 ? request.DepartmentId.Value : DBNull.Value, DbType.Int32);
+        AddParameter(command, "@p_job_level", (object?)request.JobLevel ?? DBNull.Value, DbType.String);
+        AddParameter(command, "@p_job_title", (object?)request.JobTitle ?? DBNull.Value, DbType.String);
+        AddParameter(command, "@p_role", (object?)request.Role ?? DBNull.Value, DbType.String);
+        AddParameter(command, "@p_created_by", string.IsNullOrWhiteSpace(request.CreatedBy) ? "system" : request.CreatedBy, DbType.String);
+        AddParameter(command, "@p_password_hash", (object?)passwordHash ?? DBNull.Value, DbType.String);
 
         var result = await command.ExecuteScalarAsync(cancellationToken);
         return Convert.ToInt32(result);
@@ -229,12 +229,12 @@ public class UserRepository : IUserRepository
             await connection.OpenAsync(cancellationToken);
 
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT sp_set_password_reset_otp(@p_email, @p_otp, @p_expiry);";
+        command.CommandText = "SELECT sp_set_password_reset_otp(@p_email, @p_otp, @p_expiry::timestamp);";
         command.CommandType = CommandType.Text;
 
-        AddParameter(command, "@p_email", email);
-        AddParameter(command, "@p_otp", otp);
-        AddParameter(command, "@p_expiry", expiry);
+        AddParameter(command, "@p_email", email.Trim(), DbType.String);
+        AddParameter(command, "@p_otp", otp.Trim(), DbType.String);
+        AddParameter(command, "@p_expiry", expiry, DbType.DateTime);
 
         var result = await command.ExecuteScalarAsync(cancellationToken);
         return Convert.ToBoolean(result);
@@ -251,8 +251,8 @@ public class UserRepository : IUserRepository
         command.CommandText = "SELECT sp_verify_password_reset_otp(@p_email, @p_otp);";
         command.CommandType = CommandType.Text;
 
-        AddParameter(command, "@p_email", email);
-        AddParameter(command, "@p_otp", otp);
+        AddParameter(command, "@p_email", email.Trim(), DbType.String);
+        AddParameter(command, "@p_otp", otp.Trim(), DbType.String);
 
         var result = await command.ExecuteScalarAsync(cancellationToken);
         return Convert.ToBoolean(result);
@@ -269,19 +269,23 @@ public class UserRepository : IUserRepository
         command.CommandText = "SELECT sp_reset_password(@p_email, @p_otp, @p_new_password_hash);";
         command.CommandType = CommandType.Text;
 
-        AddParameter(command, "@p_email", email);
-        AddParameter(command, "@p_otp", otp);
-        AddParameter(command, "@p_new_password_hash", newPasswordHash);
+        AddParameter(command, "@p_email", email.Trim(), DbType.String);
+        AddParameter(command, "@p_otp", otp.Trim(), DbType.String);
+        AddParameter(command, "@p_new_password_hash", newPasswordHash, DbType.String);
 
         var result = await command.ExecuteScalarAsync(cancellationToken);
         return Convert.ToBoolean(result);
     }
 
-    private static void AddParameter(DbCommand command, string name, object value)
+    private static void AddParameter(DbCommand command, string name, object value, DbType? dbType = null)
     {
         var parameter = command.CreateParameter();
         parameter.ParameterName = name;
         parameter.Value = value;
+        if (dbType.HasValue)
+        {
+            parameter.DbType = dbType.Value;
+        }
         command.Parameters.Add(parameter);
     }
 }

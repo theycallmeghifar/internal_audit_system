@@ -1,6 +1,6 @@
 "use client";
 
-import { ReactNode } from "react";
+import { ReactNode, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
 type ModalPortalProps = {
@@ -8,9 +8,21 @@ type ModalPortalProps = {
 };
 
 export default function ModalPortal({ children }: ModalPortalProps) {
-  if (typeof document === "undefined") {
+  const [container, setContainer] = useState<HTMLElement | null>(null);
+
+  useEffect(() => {
+    let el = document.getElementById("aldis-modal-root");
+    if (!el) {
+      el = document.createElement("div");
+      el.id = "aldis-modal-root";
+      document.body.appendChild(el);
+    }
+    setContainer(el);
+  }, []);
+
+  if (!container) {
     return null;
   }
 
-  return createPortal(children, document.body);
+  return createPortal(children, container);
 }

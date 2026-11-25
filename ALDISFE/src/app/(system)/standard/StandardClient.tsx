@@ -83,13 +83,21 @@ export default function StandardClient() {
 
   const isModalOpen = modalMode !== null;
 
-  const loadData = async () => {
+  const loadData = async (showLoading = false) => {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       const [stdData, catData] = await Promise.all([
         getIsoStandardsApi(),
         getIsoCategoriesApi(),
       ]);
+
+      if (dataTableRef.current) {
+        try {
+          dataTableRef.current.destroy();
+        } catch {}
+        dataTableRef.current = null;
+      }
+
       setStandards(stdData.filter((s) => s.isActive));
       setCategories(catData.filter((c) => c.isActive));
     } catch (err: unknown) {
@@ -101,7 +109,7 @@ export default function StandardClient() {
   };
 
   useEffect(() => {
-    loadData();
+    loadData(true);
   }, []);
 
   function openAddModal() {
@@ -264,7 +272,7 @@ export default function StandardClient() {
         dataTableRef.current = null;
       }
     };
-  }, [standards, loading]);
+  }, [standards]);
 
   return (
     <>
@@ -296,7 +304,7 @@ export default function StandardClient() {
             <button
               type="button"
               className="mb-2 btn btn-outline-primary"
-              onClick={loadData}
+              onClick={() => loadData(true)}
               disabled={loading}
             >
               <i className="pe-7s-refresh mr-1"></i> Refresh
@@ -309,7 +317,7 @@ export default function StandardClient() {
         <div className="col">
           <div className="main-card card">
             <div className="card-body">
-              {loading ? (
+              {loading && standards.length === 0 ? (
                 <div className="text-center py-5">
                   <div className="spinner-border text-primary" role="status">
                     <span className="sr-only">Loading...</span>
@@ -317,60 +325,62 @@ export default function StandardClient() {
                   <p className="mt-2 text-muted">Memuat data standar ISO...</p>
                 </div>
               ) : (
-                <table
-                  ref={tableRef}
-                  data-datatable={standards.length > 0 ? "true" : undefined}
-                  style={{ width: "100%" }}
-                  className="table table-hover table-striped table-bordered"
-                >
-                  <thead>
-                    <tr>
-                      <th style={{ width: 40 }}>No</th>
-                      <th style={{ width: 120 }}>Code</th>
-                      <th style={{ width: 100 }}>Version</th>
-                      <th>Title</th>
-                      <th>Category</th>
-                      <th style={{ width: 150 }}>Effective Date</th>
-                      <th className="text-center" style={{ width: 100 }}>Action</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {standards.map((std, index) => (
-                      <tr key={std.id}>
-                        <td>{index + 1}</td>
-                        <td><strong>{std.code}</strong></td>
-                        <td>{std.version || "-"}</td>
-                        <td>{std.title}</td>
-                        <td>
-                          <span className="badge badge-secondary">
-                            {std.categoryName || "General"}
-                          </span>
-                        </td>
-                        <td>{formatDisplayDate(std.effectiveDate)}</td>
-                        <td className="text-center">
-                          <div className="d-flex justify-content-center align-items-center">
-                            <button
-                              type="button"
-                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
-                              title="Edit Standard"
-                              onClick={() => openEditModal(std)}
-                            >
-                              <i className="lnr-pencil" />
-                            </button>
-                            <button
-                              type="button"
-                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
-                              title="Delete Standard"
-                              onClick={() => handleDelete(std)}
-                            >
-                              <i className="lnr-trash" />
-                            </button>
-                          </div>
-                        </td>
+                <div className="table-responsive">
+                  <table
+                    ref={tableRef}
+                    data-datatable={standards.length > 0 ? "true" : undefined}
+                    style={{ width: "100%" }}
+                    className="table table-hover table-striped table-bordered"
+                  >
+                    <thead>
+                      <tr>
+                        <th style={{ width: 40 }}>No</th>
+                        <th style={{ width: 120 }}>Code</th>
+                        <th style={{ width: 100 }}>Version</th>
+                        <th>Title</th>
+                        <th>Category</th>
+                        <th style={{ width: 150 }}>Effective Date</th>
+                        <th className="text-center" style={{ width: 100 }}>Action</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
+                    </thead>
+                    <tbody>
+                      {standards.map((std, index) => (
+                        <tr key={std.id}>
+                          <td>{index + 1}</td>
+                          <td><strong>{std.code}</strong></td>
+                          <td>{std.version || "-"}</td>
+                          <td>{std.title}</td>
+                          <td>
+                            <span className="badge badge-secondary">
+                              {std.categoryName || "General"}
+                            </span>
+                          </td>
+                          <td>{formatDisplayDate(std.effectiveDate)}</td>
+                          <td className="text-center">
+                            <div className="d-flex justify-content-center align-items-center">
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
+                                title="Edit Standard"
+                                onClick={() => openEditModal(std)}
+                              >
+                                <i className="lnr-pencil" />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
+                                title="Delete Standard"
+                                onClick={() => handleDelete(std)}
+                              >
+                                <i className="lnr-trash" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
               )}
             </div>
           </div>

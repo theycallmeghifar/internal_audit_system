@@ -74,31 +74,45 @@ public class UserService : IUserService
 
     public async Task<ApiResponse<bool>> UpdateUserAsync(int id, UpdateUserRequest request, CancellationToken cancellationToken = default)
     {
-        if (string.IsNullOrWhiteSpace(request.EmployeeId))
-            return ApiResponse<bool>.Fail("Employee ID is required.");
+        try
+        {
+            if (string.IsNullOrWhiteSpace(request.EmployeeId))
+                return ApiResponse<bool>.Fail("Employee ID is required.");
 
-        if (string.IsNullOrWhiteSpace(request.Fullname))
-            return ApiResponse<bool>.Fail("Fullname is required.");
+            if (string.IsNullOrWhiteSpace(request.Fullname))
+                return ApiResponse<bool>.Fail("Fullname is required.");
 
-        if (string.IsNullOrWhiteSpace(request.Email))
-            return ApiResponse<bool>.Fail("Email is required.");
+            if (string.IsNullOrWhiteSpace(request.Email))
+                return ApiResponse<bool>.Fail("Email is required.");
 
-        if (request.DepartmentId <= 0)
-            request.DepartmentId = null;
+            if (request.DepartmentId <= 0)
+                request.DepartmentId = null;
 
-        var success = await _userRepository.UpdateUserAsync(id, request, cancellationToken);
-        if (!success)
-            return ApiResponse<bool>.Fail("Failed to update user or user not found.");
+            var success = await _userRepository.UpdateUserAsync(id, request, cancellationToken);
+            if (!success)
+                return ApiResponse<bool>.Fail("Failed to update user or user not found.");
 
-        return ApiResponse<bool>.Ok(true, "User updated successfully.");
+            return ApiResponse<bool>.Ok(true, "User updated successfully.");
+        }
+        catch (Exception ex)
+        {
+            return ApiResponse<bool>.Fail($"Error updating user: {ex.Message}");
+        }
     }
 
     public async Task<ApiResponse<bool>> DeleteUserAsync(int id, string updateBy, CancellationToken cancellationToken = default)
     {
-        var success = await _userRepository.DeleteUserAsync(id, updateBy, cancellationToken);
-        if (!success)
-            return ApiResponse<bool>.Fail("Failed to delete user or user not found.");
+        try
+        {
+            var success = await _userRepository.DeleteUserAsync(id, updateBy, cancellationToken);
+            if (!success)
+                return ApiResponse<bool>.Fail("Failed to delete user or user not found.");
 
-        return ApiResponse<bool>.Ok(true, "User deleted successfully.");
+            return ApiResponse<bool>.Ok(true, "User deleted successfully.");
+        }
+        catch (Exception ex)
+        {
+            return ApiResponse<bool>.Fail($"Error deleting user: {ex.Message}");
+        }
     }
 }

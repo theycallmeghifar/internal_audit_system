@@ -183,7 +183,7 @@ const ActivityLogTable = memo(function ActivityLogTable({
         dataTableRef.current = null;
       }
     };
-  }, [logs, loading]);
+  }, [logs]);
 
   if (loading) {
     return (
