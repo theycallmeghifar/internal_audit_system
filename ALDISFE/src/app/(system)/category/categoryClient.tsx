@@ -2,6 +2,14 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import ModalPortal from "@/components/common/ModalPortal";
+import {
+  getIsoCategoriesApi,
+  createIsoCategoryApi,
+  updateIsoCategoryApi,
+  deleteIsoCategoryApi,
+  IsoCategoryItem,
+} from "@/lib/api";
+import Swal from "sweetalert2";
 
 type ModalMode = "add" | "edit" | null;
 
@@ -36,65 +44,142 @@ type DataTableWindow = Window & {
 };
 
 export default function CategoryClient() {
+  const [categories, setCategories] = useState<IsoCategoryItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
   const [modalMode, setModalMode] = useState<ModalMode>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
   const [form, setForm] = useState<CategoryForm>(emptyForm);
+
   const tableRef = useRef<HTMLTableElement>(null);
   const dataTableRef = useRef<DataTableInstance | null>(null);
 
   const isModalOpen = modalMode !== null;
 
+  const loadData = async () => {
+    try {
+      setLoading(true);
+      const data = await getIsoCategoriesApi();
+      setCategories(data.filter((c) => c.isActive));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Gagal memuat kategori ISO.";
+      Swal.fire("Error", msg, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
   function openAddModal() {
     setForm(emptyForm);
+    setEditingId(null);
     setModalMode("add");
   }
 
-  function openEditModal() {
+  function openEditModal(category: IsoCategoryItem) {
+    setEditingId(category.id);
     setForm({
-      name: "Quality Management",
+      name: category.name,
     });
-
     setModalMode("edit");
   }
 
   function closeModal() {
     setModalMode(null);
+    setEditingId(null);
     setForm(emptyForm);
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (modalMode === "add") {
-      console.log("submit add category", form);
-    }
+    try {
+      setSubmitting(true);
+      if (modalMode === "add") {
+        await createIsoCategoryApi({
+          name: form.name.trim(),
+        });
 
-    if (modalMode === "edit") {
-      console.log("submit edit category", form);
-    }
+        Swal.fire({
+          icon: "success",
+          title: "Berhasil!",
+          text: `Kategori "${form.name}" berhasil ditambahkan.`,
+          timer: 2000,
+          timerProgressBar: true,
+        });
+      } else if (modalMode === "edit" && editingId !== null) {
+        await updateIsoCategoryApi(editingId, {
+          name: form.name.trim(),
+        });
 
-    closeModal();
+        Swal.fire({
+          icon: "success",
+          title: "Berhasil!",
+          text: "Kategori ISO berhasil diperbarui.",
+          timer: 2000,
+          timerProgressBar: true,
+        });
+      }
+
+      closeModal();
+      await loadData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Terjadi kesalahan.";
+      Swal.fire("Gagal", msg, "error");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
+  async function handleDelete(category: IsoCategoryItem) {
+    const confirm = await Swal.fire({
+      title: "Hapus Kategori ISO?",
+      text: `Kategori "${category.name}" akan dinonaktifkan.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#d33",
+      cancelButtonColor: "#3085d6",
+      confirmButtonText: "Ya, Hapus!",
+      cancelButtonText: "Batal",
+    });
+
+    if (confirm.isConfirmed) {
+      try {
+        await deleteIsoCategoryApi(category.id);
+        Swal.fire({
+          icon: "success",
+          title: "Terhapus!",
+          text: "Kategori berhasil dinonaktifkan.",
+          timer: 2000,
+          timerProgressBar: true,
+        });
+        await loadData();
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Gagal menghapus kategori.";
+        Swal.fire("Error", msg, "error");
+      }
+    }
+  }
+
+  // DataTable Init / Destroy
   useEffect(() => {
+    if (loading) return;
+
     let retryCount = 0;
     let retryTimer: number | null = null;
     let isMounted = true;
 
     function initDataTable() {
-      if (!isMounted) {
-        return;
-      }
+      if (!isMounted) return;
 
       const table = tableRef.current;
       const dataTableWindow = window as DataTableWindow;
       const jq = dataTableWindow.jQuery ?? dataTableWindow.$;
 
-      if (!table) {
-        retry();
-        return;
-      }
-
-      if (!jq || !jq.fn?.dataTable?.isDataTable) {
+      if (!table || !jq || !jq.fn?.dataTable?.isDataTable) {
         retry();
         return;
       }
@@ -105,6 +190,7 @@ export default function CategoryClient() {
       }
 
       if (jq.fn.dataTable.isDataTable(table)) {
+        dataTableRef.current = jq(table).DataTable();
         return;
       }
 
@@ -118,11 +204,7 @@ export default function CategoryClient() {
     }
 
     function retry() {
-      if (retryCount >= 50) {
-        console.warn("DataTables gagal di-init: plugin belum tersedia.");
-        return;
-      }
-
+      if (retryCount >= 50) return;
       retryCount += 1;
       retryTimer = window.setTimeout(initDataTable, 100);
     }
@@ -131,17 +213,15 @@ export default function CategoryClient() {
 
     return () => {
       isMounted = false;
-
-      if (retryTimer) {
-        window.clearTimeout(retryTimer);
-      }
-
+      if (retryTimer) window.clearTimeout(retryTimer);
       if (dataTableRef.current) {
-        dataTableRef.current.destroy();
+        try {
+          dataTableRef.current.destroy();
+        } catch {}
         dataTableRef.current = null;
       }
     };
-  }, []);
+  }, [categories, loading]);
 
   return (
     <>
@@ -154,7 +234,9 @@ export default function CategoryClient() {
 
             <div>
               ISO Category
-              <div className="page-title-subheading"></div>
+              <div className="page-title-subheading">
+                Kelola kategori dan klasifikasi standar ISO
+              </div>
             </div>
           </div>
           <div className="page-title-actions">
@@ -166,7 +248,15 @@ export default function CategoryClient() {
               <span className="btn-icon-wrapper pr-2 opacity-7">
                 <i className="ion-android-add fa-w-20"></i>
               </span>
-              Add Data
+              Add Category
+            </button>
+            <button
+              type="button"
+              className="mb-2 btn btn-outline-primary"
+              onClick={loadData}
+              disabled={loading}
+            >
+              <i className="pe-7s-refresh mr-1"></i> Refresh
             </button>
           </div>
         </div>
@@ -176,44 +266,62 @@ export default function CategoryClient() {
         <div className="col">
           <div className="main-card card">
             <div className="card-body">
-              <table
-                ref={tableRef}
-                data-datatable="true"
-                style={{ width: "100%" }}
-                className="table table-hover table-striped table-bordered"
-              >
-                <thead>
-                  <tr>
-                    <th>No</th>
-                    <th>Category</th>
-                    <th className="text-center">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>1</td>
-                    <td>Quality Management</td>
-                    <td className="text-center">
-                      <div className="d-flex justify-content-center align-items-center">
-                        <button
-                          type="button"
-                          className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
-                          onClick={openEditModal}
-                        >
-                          <i className="lnr-pencil" />
-                        </button>
-                        <button className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm">
-                          <i className="lnr-trash"> </i>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              {loading ? (
+                <div className="text-center py-5">
+                  <div className="spinner-border text-primary" role="status">
+                    <span className="sr-only">Loading...</span>
+                  </div>
+                  <p className="mt-2 text-muted">Memuat data kategori ISO...</p>
+                </div>
+              ) : (
+                <table
+                  ref={tableRef}
+                  data-datatable={categories.length > 0 ? "true" : undefined}
+                  style={{ width: "100%" }}
+                  className="table table-hover table-striped table-bordered"
+                >
+                  <thead>
+                    <tr>
+                      <th style={{ width: 60 }}>No</th>
+                      <th>Category Name</th>
+                      <th className="text-center" style={{ width: 120 }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {categories.map((cat, index) => (
+                      <tr key={cat.id}>
+                        <td>{index + 1}</td>
+                        <td><strong>{cat.name}</strong></td>
+                        <td className="text-center">
+                          <div className="d-flex justify-content-center align-items-center">
+                            <button
+                              type="button"
+                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
+                              title="Edit Category"
+                              onClick={() => openEditModal(cat)}
+                            >
+                              <i className="lnr-pencil" />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
+                              title="Delete Category"
+                              onClick={() => handleDelete(cat)}
+                            >
+                              <i className="lnr-trash" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         </div>
       </div>
+
       {isModalOpen && (
         <ModalPortal>
           <div
@@ -223,13 +331,13 @@ export default function CategoryClient() {
             aria-modal="true"
           >
             <div
-              className="modal-dialog aldis-modal-dialog aldis-modal-lg"
+              className="modal-dialog aldis-modal-dialog"
               role="document"
             >
               <form className="modal-content" onSubmit={handleSubmit}>
                 <div className="modal-header">
-                  <h5 className="modal-title">
-                    {modalMode === "add" ? "Add Category" : "Edit Category"}
+                  <h5 className="modal-title font-weight-bold">
+                    {modalMode === "add" ? "Tambah Kategori ISO" : "Edit Kategori ISO"}
                   </h5>
 
                   <button
@@ -243,44 +351,49 @@ export default function CategoryClient() {
                 </div>
 
                 <div className="modal-body">
-                  <div className="form-row">
-                    <div className="col-md-12">
-                      <div className="position-relative form-group">
-                        <label htmlFor="name">Categoory</label>
-                        <input
-                          id="name"
-                          name="name"
-                          type="text"
-                          className="form-control"
-                          placeholder="Category here..."
-                          value={form.name}
-                          onChange={(event) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              name: event.target.value,
-                            }))
-                          }
-                          required
-                        />
-                      </div>
-                    </div>
+                  <div className="form-group">
+                    <label htmlFor="name" className="font-weight-semibold">Category Name <span className="text-danger">*</span></label>
+                    <input
+                      id="name"
+                      name="name"
+                      type="text"
+                      className="form-control"
+                      placeholder="Contoh: Quality Management, Environment, Safety..."
+                      value={form.name}
+                      onChange={(event) =>
+                        setForm((prev) => ({
+                          ...prev,
+                          name: event.target.value,
+                        }))
+                      }
+                      required
+                    />
                   </div>
                 </div>
 
                 <div className="modal-footer">
                   <button
                     type="button"
-                    className="btn-hover-shine btn btn-secondary"
+                    className="btn btn-secondary"
                     onClick={closeModal}
+                    disabled={submitting}
                   >
-                    Close
+                    Batal
                   </button>
 
                   <button
                     type="submit"
-                    className="btn-hover-shine btn btn-primary"
+                    className="btn btn-primary"
+                    disabled={submitting}
                   >
-                    {modalMode === "add" ? "Save changes" : "Update changes"}
+                    {submitting ? (
+                      <>
+                        <span className="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>
+                        Menyimpan...
+                      </>
+                    ) : (
+                      modalMode === "add" ? "Simpan Kategori" : "Perbarui Kategori"
+                    )}
                   </button>
                 </div>
               </form>

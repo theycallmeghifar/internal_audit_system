@@ -2,6 +2,7 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import { loginApi, saveAuthSession } from "@/lib/auth";
 
 export default function LoginClient() {
   const router = useRouter();
@@ -9,16 +10,27 @@ export default function LoginClient() {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [isLoading, setIsLoading] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    setErrorMessage("");
+    setIsLoading(true);
 
-    console.log({
-      email,
-      password,
-    });
-
-    router.push("/dashboard");
+    try {
+      const data = await loginApi(email, password);
+      saveAuthSession(data.token, data.user);
+      router.push("/dashboard");
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage("Terjadi kesalahan saat masuk ke sistem.");
+      }
+    } finally {
+      setIsLoading(false);
+    }
   }
 
   return (
@@ -71,6 +83,13 @@ export default function LoginClient() {
 
                 <div className="divider row" />
 
+                {errorMessage && (
+                  <div className="alert alert-danger" role="alert">
+                    <i className="fa fa-exclamation-circle mr-2" />
+                    {errorMessage}
+                  </div>
+                )}
+
                 <form onSubmit={handleSubmit}>
                   <div className="form-row">
                     <div className="col-md-6">
@@ -84,6 +103,7 @@ export default function LoginClient() {
                           className="form-control"
                           value={email}
                           onChange={(event) => setEmail(event.target.value)}
+                          disabled={isLoading}
                           required
                         />
                       </div>
@@ -104,6 +124,7 @@ export default function LoginClient() {
                             onChange={(event) =>
                               setPassword(event.target.value)
                             }
+                            disabled={isLoading}
                             required
                           />
 
@@ -115,6 +136,7 @@ export default function LoginClient() {
                               aria-label={
                                 showPassword ? "Hide password" : "Show password"
                               }
+                              disabled={isLoading}
                             >
                               <i
                                 className={
@@ -135,6 +157,7 @@ export default function LoginClient() {
                       type="button"
                       className="btn-lg btn btn-link"
                       onClick={() => router.push("/forgot-password")}
+                      disabled={isLoading}
                     >
                       Forgot Password
                     </button>
@@ -143,8 +166,20 @@ export default function LoginClient() {
                       <button
                         type="submit"
                         className="btn btn-hover-shine btn btn-shadow btn-primary btn-lg"
+                        disabled={isLoading}
                       >
-                        Login
+                        {isLoading ? (
+                          <>
+                            <span
+                              className="spinner-border spinner-border-sm mr-2"
+                              role="status"
+                              aria-hidden="true"
+                            />
+                            Signing in...
+                          </>
+                        ) : (
+                          "Login"
+                        )}
                       </button>
                     </div>
                   </div>

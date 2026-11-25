@@ -722,6 +722,20 @@ namespace Aldis.Persistence.Migrations
                         .HasColumnType("character varying(50)")
                         .HasColumnName("role");
 
+                    b.Property<string>("PasswordHash")
+                        .HasMaxLength(255)
+                        .HasColumnType("character varying(255)")
+                        .HasColumnName("password_hash");
+
+                    b.Property<string>("PasswordResetOtp")
+                        .HasMaxLength(10)
+                        .HasColumnType("character varying(10)")
+                        .HasColumnName("password_reset_otp");
+
+                    b.Property<DateTime?>("PasswordResetExpiry")
+                        .HasColumnType("timestamp without time zone")
+                        .HasColumnName("password_reset_expiry");
+
                     b.Property<string>("UpdateBy")
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)")

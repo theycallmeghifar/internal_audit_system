@@ -42,6 +42,14 @@ public class UserConfiguration : IEntityTypeConfiguration<UserEntity>
         builder.Property(u => u.Role)
             .HasMaxLength(50);
 
+        builder.Property(u => u.PasswordHash)
+            .HasMaxLength(255);
+
+        builder.Property(u => u.PasswordResetOtp)
+            .HasMaxLength(10);
+
+        builder.Property(u => u.PasswordResetExpiry);
+
         builder.HasOne(u => u.Department)
             .WithMany(d => d.Users)
             .HasForeignKey(u => u.DepartmentId)

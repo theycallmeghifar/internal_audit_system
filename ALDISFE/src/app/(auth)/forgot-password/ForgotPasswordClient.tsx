@@ -2,6 +2,11 @@
 
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
+import {
+  forgotPasswordApi,
+  verifyOtpApi,
+  resetPasswordApi,
+} from "@/lib/auth";
 
 type ForgotPasswordStep = "email" | "otp" | "reset";
 
@@ -16,34 +21,55 @@ export default function ForgotPasswordClient() {
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+  const [isLoading, setIsLoading] = useState(false);
 
-  const dummyOtp = "123456";
-
-  function handleSendOtp(event: FormEvent<HTMLFormElement>) {
+  async function handleSendOtp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage("");
+    setSuccessMessage("");
+    setIsLoading(true);
 
-    console.log("Send OTP to:", email);
-    console.log("Dummy OTP:", dummyOtp);
-
-    setStep("otp");
-  }
-
-  function handleVerifyOtp(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    setErrorMessage("");
-
-    if (otpCode !== dummyOtp) {
-      setErrorMessage("Kode verifikasi tidak sesuai.");
-      return;
+    try {
+      const msg = await forgotPasswordApi(email);
+      setSuccessMessage(msg);
+      setStep("otp");
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage("Gagal mengirim kode verifikasi.");
+      }
+    } finally {
+      setIsLoading(false);
     }
-
-    setStep("reset");
   }
 
-  function handleResetPassword(event: FormEvent<HTMLFormElement>) {
+  async function handleVerifyOtp(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage("");
+    setSuccessMessage("");
+    setIsLoading(true);
+
+    try {
+      await verifyOtpApi(email, otpCode);
+      setSuccessMessage("Kode verifikasi valid. Silakan buat kata sandi baru.");
+      setStep("reset");
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage("Kode verifikasi tidak sesuai.");
+      }
+    } finally {
+      setIsLoading(false);
+    }
+  }
+
+  async function handleResetPassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setErrorMessage("");
+    setSuccessMessage("");
 
     if (newPassword.length < 8) {
       setErrorMessage("Password minimal 8 karakter.");
@@ -55,12 +81,28 @@ export default function ForgotPasswordClient() {
       return;
     }
 
-    console.log({
-      email,
-      newPassword,
-    });
+    setIsLoading(true);
 
-    router.push("/login");
+    try {
+      const msg = await resetPasswordApi(
+        email,
+        otpCode,
+        newPassword,
+        confirmPassword
+      );
+      setSuccessMessage(msg);
+      setTimeout(() => {
+        router.push("/login");
+      }, 1500);
+    } catch (err: unknown) {
+      if (err instanceof Error) {
+        setErrorMessage(err.message);
+      } else {
+        setErrorMessage("Gagal mengubah kata sandi.");
+      }
+    } finally {
+      setIsLoading(false);
+    }
   }
 
   return (
@@ -84,7 +126,17 @@ export default function ForgotPasswordClient() {
                 <div className="divider row" />
 
                 {errorMessage && (
-                  <div className="alert alert-danger">{errorMessage}</div>
+                  <div className="alert alert-danger" role="alert">
+                    <i className="fa fa-exclamation-circle mr-2" />
+                    {errorMessage}
+                  </div>
+                )}
+
+                {successMessage && (
+                  <div className="alert alert-success" role="alert">
+                    <i className="fa fa-check-circle mr-2" />
+                    {successMessage}
+                  </div>
                 )}
 
                 {step === "email" && (
@@ -92,7 +144,7 @@ export default function ForgotPasswordClient() {
                     <div className="form-row">
                       <div className="col-md-12">
                         <div className="position-relative form-group">
-                          <label htmlFor="email">Email</label>
+                          <label htmlFor="email">Email Terdaftar</label>
                           <input
                             name="email"
                             id="email"
@@ -101,6 +153,7 @@ export default function ForgotPasswordClient() {
                             className="form-control"
                             value={email}
                             onChange={(event) => setEmail(event.target.value)}
+                            disabled={isLoading}
                             required
                           />
                         </div>
@@ -114,6 +167,7 @@ export default function ForgotPasswordClient() {
                         type="button"
                         className="btn-lg btn btn-link"
                         onClick={() => router.push("/login")}
+                        disabled={isLoading}
                       >
                         Back to Login
                       </button>
@@ -122,8 +176,20 @@ export default function ForgotPasswordClient() {
                         <button
                           type="submit"
                           className="btn-hover-shine btn-shadow btn btn-primary btn-lg"
+                          disabled={isLoading}
                         >
-                          Send Code
+                          {isLoading ? (
+                            <>
+                              <span
+                                className="spinner-border spinner-border-sm mr-2"
+                                role="status"
+                                aria-hidden="true"
+                              />
+                              Sending Code...
+                            </>
+                          ) : (
+                            "Send Code"
+                          )}
                         </button>
                       </div>
                     </div>
@@ -141,7 +207,7 @@ export default function ForgotPasswordClient() {
                     <div className="form-row">
                       <div className="col-md-12">
                         <div className="position-relative form-group">
-                          <label htmlFor="otpCode">Verification Code</label>
+                          <label htmlFor="otpCode">Verification Code (6-Digit)</label>
                           <input
                             name="otpCode"
                             id="otpCode"
@@ -149,22 +215,15 @@ export default function ForgotPasswordClient() {
                             type="text"
                             inputMode="numeric"
                             maxLength={6}
-                            className="form-control text-center forgot-password-otp-input"
+                            className="form-control text-center font-weight-bold"
+                            style={{ fontSize: "24px", letterSpacing: "6px" }}
                             value={otpCode}
-                            onChange={(event) => {
-                              const value = event.target.value.replace(
-                                /\D/g,
-                                "",
-                              );
-
-                              setOtpCode(value);
-                            }}
+                            onChange={(event) =>
+                              setOtpCode(event.target.value.trim())
+                            }
+                            disabled={isLoading}
                             required
                           />
-
-                          <small className="form-text text-muted">
-                            Testing code: <strong>123456</strong>
-                          </small>
                         </div>
                       </div>
                     </div>
@@ -177,9 +236,10 @@ export default function ForgotPasswordClient() {
                         className="btn-lg btn btn-link"
                         onClick={() => {
                           setErrorMessage("");
-                          setOtpCode("");
+                          setSuccessMessage("");
                           setStep("email");
                         }}
+                        disabled={isLoading}
                       >
                         Change Email
                       </button>
@@ -188,9 +248,20 @@ export default function ForgotPasswordClient() {
                         <button
                           type="submit"
                           className="btn-hover-shine btn-shadow btn btn-primary btn-lg"
-                          disabled={otpCode.length !== 6}
+                          disabled={isLoading}
                         >
-                          Verify Code
+                          {isLoading ? (
+                            <>
+                              <span
+                                className="spinner-border spinner-border-sm mr-2"
+                                role="status"
+                                aria-hidden="true"
+                              />
+                              Verifying...
+                            </>
+                          ) : (
+                            "Verify Code"
+                          )}
                         </button>
                       </div>
                     </div>
@@ -208,13 +279,14 @@ export default function ForgotPasswordClient() {
                             <input
                               name="newPassword"
                               id="newPassword"
-                              placeholder="Password here..."
+                              placeholder="Min. 8 characters..."
                               type={showNewPassword ? "text" : "password"}
                               className="form-control"
                               value={newPassword}
                               onChange={(event) =>
                                 setNewPassword(event.target.value)
                               }
+                              disabled={isLoading}
                               required
                             />
 
@@ -230,6 +302,7 @@ export default function ForgotPasswordClient() {
                                     ? "Hide password"
                                     : "Show password"
                                 }
+                                disabled={isLoading}
                               >
                                 <i
                                   className={
@@ -254,13 +327,14 @@ export default function ForgotPasswordClient() {
                             <input
                               name="confirmPassword"
                               id="confirmPassword"
-                              placeholder="Repeat password here..."
+                              placeholder="Repeat new password..."
                               type={showConfirmPassword ? "text" : "password"}
                               className="form-control"
                               value={confirmPassword}
                               onChange={(event) =>
                                 setConfirmPassword(event.target.value)
                               }
+                              disabled={isLoading}
                               required
                             />
 
@@ -276,6 +350,7 @@ export default function ForgotPasswordClient() {
                                     ? "Hide password"
                                     : "Show password"
                                 }
+                                disabled={isLoading}
                               >
                                 <i
                                   className={
@@ -299,8 +374,10 @@ export default function ForgotPasswordClient() {
                         className="btn-lg btn btn-link"
                         onClick={() => {
                           setErrorMessage("");
+                          setSuccessMessage("");
                           setStep("otp");
                         }}
+                        disabled={isLoading}
                       >
                         Back
                       </button>
@@ -309,8 +386,20 @@ export default function ForgotPasswordClient() {
                         <button
                           type="submit"
                           className="btn-hover-shine btn-shadow btn btn-primary btn-lg"
+                          disabled={isLoading}
                         >
-                          Reset Password
+                          {isLoading ? (
+                            <>
+                              <span
+                                className="spinner-border spinner-border-sm mr-2"
+                                role="status"
+                                aria-hidden="true"
+                              />
+                              Resetting...
+                            </>
+                          ) : (
+                            "Reset Password"
+                          )}
                         </button>
                       </div>
                     </div>

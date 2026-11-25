@@ -2,21 +2,29 @@
 
 import { FormEvent, useEffect, useRef, useState } from "react";
 import ModalPortal from "@/components/common/ModalPortal";
+import {
+  getDepartmentsApi,
+  createDepartmentApi,
+  updateDepartmentApi,
+  deleteDepartmentApi,
+  getUsersApi,
+  DepartmentItem,
+  UserItem,
+} from "@/lib/api";
+import Swal from "sweetalert2";
 
 type ModalMode = "add" | "edit" | null;
 
-type UserForm = {
+type DepartmentForm = {
   code: string;
   name: string;
-  dept_head: string;
-  dept_head_email: string;
+  headUserId: string;
 };
 
-const emptyForm: UserForm = {
+const emptyForm: DepartmentForm = {
   code: "",
   name: "",
-  dept_head: "",
-  dept_head_email: "",
+  headUserId: "",
 };
 
 type DataTableInstance = {
@@ -42,68 +50,153 @@ type DataTableWindow = Window & {
 };
 
 export default function DepartmentClient() {
+  const [departments, setDepartments] = useState<DepartmentItem[]>([]);
+  const [users, setUsers] = useState<UserItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
   const [modalMode, setModalMode] = useState<ModalMode>(null);
-  const [form, setForm] = useState<UserForm>(emptyForm);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [form, setForm] = useState<DepartmentForm>(emptyForm);
+
   const tableRef = useRef<HTMLTableElement>(null);
   const dataTableRef = useRef<DataTableInstance | null>(null);
 
   const isModalOpen = modalMode !== null;
 
+  const loadData = async () => {
+    try {
+      setLoading(true);
+      const [deptData, userData] = await Promise.all([
+        getDepartmentsApi(),
+        getUsersApi(),
+      ]);
+      setDepartments(deptData.filter((d) => d.isActive));
+      setUsers(userData.filter((u) => u.isActive));
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Gagal memuat data.";
+      Swal.fire("Error", msg, "error");
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    loadData();
+  }, []);
+
   function openAddModal() {
     setForm(emptyForm);
+    setEditingId(null);
     setModalMode("add");
   }
 
-  function openEditModal() {
+  function openEditModal(dept: DepartmentItem) {
+    setEditingId(dept.id);
     setForm({
-      code: "TSUP",
-      name: "Plant Technical Support",
-      dept_head: "Muhammad Al Ghifari",
-      dept_head_email: "muhammad.ghifari@lmc.co.id",
+      code: dept.code,
+      name: dept.name,
+      headUserId: dept.headUserId ? dept.headUserId.toString() : "",
     });
-
     setModalMode("edit");
   }
 
   function closeModal() {
     setModalMode(null);
+    setEditingId(null);
     setForm(emptyForm);
   }
 
-  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
 
-    if (modalMode === "add") {
-      console.log("submit add department", form);
-    }
+    try {
+      setSubmitting(true);
+      if (modalMode === "add") {
+        await createDepartmentApi({
+          code: form.code.trim().toUpperCase(),
+          name: form.name.trim(),
+          headUserId: form.headUserId ? Number(form.headUserId) : null,
+        });
 
-    if (modalMode === "edit") {
-      console.log("submit edit department", form);
-    }
+        Swal.fire({
+          icon: "success",
+          title: "Berhasil!",
+          text: `Department ${form.code} berhasil ditambahkan.`,
+          timer: 2000,
+          timerProgressBar: true,
+        });
+      } else if (modalMode === "edit" && editingId !== null) {
+        await updateDepartmentApi(editingId, {
+          code: form.code.trim().toUpperCase(),
+          name: form.name.trim(),
+          headUserId: form.headUserId ? Number(form.headUserId) : null,
+        });
 
-    closeModal();
+        Swal.fire({
+          icon: "success",
+          title: "Berhasil!",
+          text: "Data department berhasil diperbarui.",
+          timer: 2000,
+          timerProgressBar: true,
+        });
+      }
+
+      closeModal();
+      await loadData();
+    } catch (err: unknown) {
+      const msg = err instanceof Error ? err.message : "Terjadi kesalahan.";
+      Swal.fire("Gagal", msg, "error");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
+  async function handleDelete(dept: DepartmentItem) {
+    const confirm = await Swal.fire({
+      title: "Hapus Department?",
+      text: `Department "${dept.name}" (${dept.code}) akan dinonaktifkan.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonColor: "#d33",
+      cancelButtonColor: "#3085d6",
+      confirmButtonText: "Ya, Hapus!",
+      cancelButtonText: "Batal",
+    });
+
+    if (confirm.isConfirmed) {
+      try {
+        await deleteDepartmentApi(dept.id);
+        Swal.fire({
+          icon: "success",
+          title: "Terhapus!",
+          text: "Department berhasil dinonaktifkan.",
+          timer: 2000,
+          timerProgressBar: true,
+        });
+        await loadData();
+      } catch (err: unknown) {
+        const msg = err instanceof Error ? err.message : "Gagal menghapus department.";
+        Swal.fire("Error", msg, "error");
+      }
+    }
+  }
+
+  // DataTable Init / Destroy
   useEffect(() => {
+    if (loading) return;
+
     let retryCount = 0;
     let retryTimer: number | null = null;
     let isMounted = true;
 
     function initDataTable() {
-      if (!isMounted) {
-        return;
-      }
+      if (!isMounted) return;
 
       const table = tableRef.current;
       const dataTableWindow = window as DataTableWindow;
       const jq = dataTableWindow.jQuery ?? dataTableWindow.$;
 
-      if (!table) {
-        retry();
-        return;
-      }
-
-      if (!jq || !jq.fn?.dataTable?.isDataTable) {
+      if (!table || !jq || !jq.fn?.dataTable?.isDataTable) {
         retry();
         return;
       }
@@ -114,6 +207,7 @@ export default function DepartmentClient() {
       }
 
       if (jq.fn.dataTable.isDataTable(table)) {
+        dataTableRef.current = jq(table).DataTable();
         return;
       }
 
@@ -127,11 +221,7 @@ export default function DepartmentClient() {
     }
 
     function retry() {
-      if (retryCount >= 50) {
-        console.warn("DataTables gagal di-init: plugin belum tersedia.");
-        return;
-      }
-
+      if (retryCount >= 50) return;
       retryCount += 1;
       retryTimer = window.setTimeout(initDataTable, 100);
     }
@@ -140,17 +230,15 @@ export default function DepartmentClient() {
 
     return () => {
       isMounted = false;
-
-      if (retryTimer) {
-        window.clearTimeout(retryTimer);
-      }
-
+      if (retryTimer) window.clearTimeout(retryTimer);
       if (dataTableRef.current) {
-        dataTableRef.current.destroy();
+        try {
+          dataTableRef.current.destroy();
+        } catch {}
         dataTableRef.current = null;
       }
     };
-  }, []);
+  }, [departments, loading]);
 
   return (
     <>
@@ -162,8 +250,10 @@ export default function DepartmentClient() {
             </div>
 
             <div>
-              Departments
-              <div className="page-title-subheading"></div>
+              Department Management
+              <div className="page-title-subheading">
+                Kelola data departemen dan kepala departemen
+              </div>
             </div>
           </div>
           <div className="page-title-actions">
@@ -175,7 +265,15 @@ export default function DepartmentClient() {
               <span className="btn-icon-wrapper pr-2 opacity-7">
                 <i className="ion-android-add fa-w-20"></i>
               </span>
-              Add Data
+              Add Department
+            </button>
+            <button
+              type="button"
+              className="mb-2 btn btn-outline-primary"
+              onClick={loadData}
+              disabled={loading}
+            >
+              <i className="pe-7s-refresh mr-1"></i> Refresh
             </button>
           </div>
         </div>
@@ -185,50 +283,68 @@ export default function DepartmentClient() {
         <div className="col">
           <div className="main-card card">
             <div className="card-body">
-              <table
-                ref={tableRef}
-                data-datatable="true"
-                style={{ width: "100%" }}
-                className="table table-hover table-striped table-bordered"
-              >
-                <thead>
-                  <tr>
-                    <th>No</th>
-                    <th>Code</th>
-                    <th>Name</th>
-                    <th>Dept. Head</th>
-                    <th>Dept. Head Email</th>
-                    <th className="text-center">Action</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  <tr>
-                    <td>1</td>
-                    <td>TSUP</td>
-                    <td>Plant Technical Support</td>
-                    <td>Muhammad Al Ghifari</td>
-                    <td>muhammad.ghifari@lmc.co.id</td>
-                    <td className="text-center">
-                      <div className="d-flex justify-content-center align-items-center">
-                        <button
-                          type="button"
-                          className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
-                          onClick={openEditModal}
-                        >
-                          <i className="lnr-pencil" />
-                        </button>
-                        <button className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm">
-                          <i className="lnr-trash"> </i>
-                        </button>
-                      </div>
-                    </td>
-                  </tr>
-                </tbody>
-              </table>
+              {loading ? (
+                <div className="text-center py-5">
+                  <div className="spinner-border text-primary" role="status">
+                    <span className="sr-only">Loading...</span>
+                  </div>
+                  <p className="mt-2 text-muted">Memuat data department...</p>
+                </div>
+              ) : (
+                <table
+                  ref={tableRef}
+                  data-datatable={departments.length > 0 ? "true" : undefined}
+                  style={{ width: "100%" }}
+                  className="table table-hover table-striped table-bordered"
+                >
+                  <thead>
+                    <tr>
+                      <th style={{ width: 40 }}>No</th>
+                      <th style={{ width: 120 }}>Code</th>
+                      <th>Name</th>
+                      <th>Dept. Head</th>
+                      <th>Dept. Head Email</th>
+                      <th className="text-center" style={{ width: 100 }}>Action</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {departments.map((dept, index) => (
+                      <tr key={dept.id}>
+                        <td>{index + 1}</td>
+                        <td><strong>{dept.code}</strong></td>
+                        <td>{dept.name}</td>
+                        <td>{dept.headUserName || "-"}</td>
+                        <td>{dept.headUserEmail || "-"}</td>
+                        <td className="text-center">
+                          <div className="d-flex justify-content-center align-items-center">
+                            <button
+                              type="button"
+                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
+                              title="Edit Department"
+                              onClick={() => openEditModal(dept)}
+                            >
+                              <i className="lnr-pencil" />
+                            </button>
+                            <button
+                              type="button"
+                              className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
+                              title="Delete Department"
+                              onClick={() => handleDelete(dept)}
+                            >
+                              <i className="lnr-trash" />
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
             </div>
           </div>
         </div>
       </div>
+
       {isModalOpen && (
         <ModalPortal>
           <div
@@ -243,8 +359,8 @@ export default function DepartmentClient() {
             >
               <form className="modal-content" onSubmit={handleSubmit}>
                 <div className="modal-header">
-                  <h5 className="modal-title">
-                    {modalMode === "add" ? "Add Department" : "Edit Department"}
+                  <h5 className="modal-title font-weight-bold">
+                    {modalMode === "add" ? "Tambah Department Baru" : "Edit Department"}
                   </h5>
 
                   <button
@@ -261,13 +377,13 @@ export default function DepartmentClient() {
                   <div className="form-row">
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="code">Code</label>
+                        <label htmlFor="code" className="font-weight-semibold">Department Code <span className="text-danger">*</span></label>
                         <input
                           id="code"
                           name="code"
                           type="text"
                           className="form-control"
-                          placeholder="Code here..."
+                          placeholder="Contoh: TSUP, QA, HRD"
                           value={form.code}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -282,13 +398,13 @@ export default function DepartmentClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="name">Name</label>
+                        <label htmlFor="name" className="font-weight-semibold">Department Name <span className="text-danger">*</span></label>
                         <input
                           id="name"
                           name="name"
                           type="text"
                           className="form-control"
-                          placeholder="Name here..."
+                          placeholder="Contoh: Plant Technical Support"
                           value={form.name}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -301,50 +417,28 @@ export default function DepartmentClient() {
                       </div>
                     </div>
 
-                    <div className="col-md-6">
+                    <div className="col-md-12">
                       <div className="position-relative form-group">
-                        <label htmlFor="dept_head">Dept. Head</label>
+                        <label htmlFor="headUserId" className="font-weight-semibold">Department Head</label>
                         <select
-                          id="dept_head"
-                          name="dept_head"
-                          className="form-control aldis-select2"
-                          value={form.dept_head}
-                          onChange={(event) =>
-                            setForm((prev) => ({
-                              ...prev,
-                              dept_head: event.target.value,
-                            }))
-                          }
-                          required
-                        >
-                          <option value="">Select dept. head</option>
-                          <option value="Muhammad Al Ghifari">
-                            Muhammad Al Ghifari
-                          </option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="col-md-6">
-                      <div className="position-relative form-group">
-                        <label htmlFor="dept_head_email">
-                          Dept. Head Email
-                        </label>
-                        <input
-                          id="dept_head_email"
-                          name="dept_head_email"
-                          type="dept_head_email"
+                          id="headUserId"
+                          name="headUserId"
                           className="form-control"
-                          placeholder="Dept. Head Email here..."
-                          value={form.dept_head_email}
+                          value={form.headUserId}
                           onChange={(event) =>
                             setForm((prev) => ({
                               ...prev,
-                              dept_head_email: event.target.value,
+                              headUserId: event.target.value,
                             }))
                           }
-                          required
-                        />
+                        >
+                          <option value="">-- Pilih Kepala Departemen (Opsional) --</option>
+                          {users.map((u) => (
+                            <option key={u.id} value={u.id}>
+                              {u.fullname} ({u.employeeId}) - {u.email}
+                            </option>
+                          ))}
+                        </select>
                       </div>
                     </div>
                   </div>
@@ -353,17 +447,26 @@ export default function DepartmentClient() {
                 <div className="modal-footer">
                   <button
                     type="button"
-                    className="btn-hover-shine btn btn-secondary"
+                    className="btn btn-secondary"
                     onClick={closeModal}
+                    disabled={submitting}
                   >
-                    Close
+                    Batal
                   </button>
 
                   <button
                     type="submit"
-                    className="btn-hover-shine btn btn-primary"
+                    className="btn btn-primary"
+                    disabled={submitting}
                   >
-                    {modalMode === "add" ? "Save changes" : "Update changes"}
+                    {submitting ? (
+                      <>
+                        <span className="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>
+                        Menyimpan...
+                      </>
+                    ) : (
+                      modalMode === "add" ? "Simpan Department" : "Perbarui Department"
+                    )}
                   </button>
                 </div>
               </form>

@@ -12,6 +12,9 @@ public class UserEntity : BaseAldisTableEntity
     public string? JobLevel { get; set; }
     public string? JobTitle { get; set; }
     public string? Role { get; set; }
+    public string? PasswordHash { get; set; }
+    public string? PasswordResetOtp { get; set; }
+    public DateTime? PasswordResetExpiry { get; set; }
 
     // Navigation properties
     public virtual DepartmentEntity? Department { get; set; }

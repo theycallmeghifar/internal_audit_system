@@ -2,12 +2,13 @@
 
 import {
   memo,
+  useEffect,
   useLayoutEffect,
-  useMemo,
   useRef,
   useState,
   type FormEvent,
 } from "react";
+import { getActivityLogsApi } from "@/lib/api";
 
 type DataTableInstance = {
   destroy: () => void;
@@ -48,15 +49,6 @@ const EMPTY_FILTERS: LogFilters = {
   to: "",
 };
 
-const ACTIVITY_LOGS: ActivityLog[] = [
-  {
-    id: 1,
-    user: "muhammad.ghifari@lmc.co.id",
-    activity: "login",
-    occurredAt: "2026-08-31T21:34:00",
-  },
-];
-
 const LOG_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "long",
@@ -65,11 +57,22 @@ const LOG_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
 });
 
 function formatLogDate(value: string) {
-  return LOG_DATE_FORMAT.format(new Date(`${value.slice(0, 10)}T00:00:00Z`));
+  try {
+    return LOG_DATE_FORMAT.format(new Date(value));
+  } catch {
+    return value.slice(0, 10);
+  }
 }
 
 function formatLogTime(value: string) {
-  return value.slice(11, 16).replace(":", ".");
+  try {
+    const d = new Date(value);
+    const hours = String(d.getHours()).padStart(2, "0");
+    const minutes = String(d.getMinutes()).padStart(2, "0");
+    return `${hours}.${minutes}`;
+  } catch {
+    return value.slice(11, 16).replace(":", ".");
+  }
 }
 
 function filterKey(filters: LogFilters) {
@@ -103,27 +106,18 @@ function getFilterError(filters: LogFilters) {
   return "";
 }
 
-function filterLogs(logs: ActivityLog[], filters: LogFilters) {
-  return logs.filter((log) => {
-    const dateTime = log.occurredAt.slice(0, 16);
-
-    return (
-      (!filters.from || dateTime >= filters.from) &&
-      (!filters.to || dateTime <= filters.to)
-    );
-  });
-}
-
 const ActivityLogTable = memo(function ActivityLogTable({
   logs,
+  loading,
 }: {
   logs: ActivityLog[];
+  loading: boolean;
 }) {
   const tableRef = useRef<HTMLTableElement>(null);
   const dataTableRef = useRef<DataTableInstance | null>(null);
 
   useLayoutEffect(() => {
-    if (logs.length === 0) {
+    if (loading || logs.length === 0) {
       return;
     }
 
@@ -166,7 +160,6 @@ const ActivityLogTable = memo(function ActivityLogTable({
 
     function retry() {
       if (retryCount >= 50) {
-        console.warn("DataTables gagal di-init: plugin belum tersedia.");
         return;
       }
 
@@ -184,11 +177,24 @@ const ActivityLogTable = memo(function ActivityLogTable({
       }
 
       if (dataTableRef.current) {
-        dataTableRef.current.destroy();
+        try {
+          dataTableRef.current.destroy();
+        } catch {}
         dataTableRef.current = null;
       }
     };
-  }, [logs]);
+  }, [logs, loading]);
+
+  if (loading) {
+    return (
+      <div className="text-center py-5">
+        <div className="spinner-border text-primary" role="status">
+          <span className="sr-only">Loading...</span>
+        </div>
+        <p className="mt-2 text-muted">Memuat data log aktivitas...</p>
+      </div>
+    );
+  }
 
   return (
     <div className="activity-log-table-container">
@@ -211,8 +217,7 @@ const ActivityLogTable = memo(function ActivityLogTable({
           {logs.length === 0 ? (
             <tr>
               <td colSpan={5} className="text-center text-muted py-4">
-                No activity logs match the selected period. Adjust or reset the
-                filters.
+                No activity logs match the selected period. Adjust or reset the filters.
               </td>
             </tr>
           ) : (
@@ -237,6 +242,8 @@ const ActivityLogTable = memo(function ActivityLogTable({
 });
 
 export default function LogClient() {
+  const [logs, setLogs] = useState<ActivityLog[]>([]);
+  const [loading, setLoading] = useState(true);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [resetCount, setResetCount] = useState(0);
   const [draftFilters, setDraftFilters] = useState<LogFilters>({
@@ -246,13 +253,31 @@ export default function LogClient() {
     ...EMPTY_FILTERS,
   });
 
-  const filteredLogs = useMemo(
-    () => filterLogs(ACTIVITY_LOGS, appliedFilters),
-    [appliedFilters],
-  );
   const appliedFilterKey = filterKey(appliedFilters);
   const hasFilterChanges = filterKey(draftFilters) !== appliedFilterKey;
   const filterError = getFilterError(draftFilters);
+
+  const fetchLogs = async (filters: LogFilters) => {
+    try {
+      setLoading(true);
+      const data = await getActivityLogsApi(filters.from || undefined, filters.to || undefined);
+      const mapped: ActivityLog[] = data.map((item) => ({
+        id: item.id,
+        user: item.userEmail ? `${item.userName} (${item.userEmail})` : item.userName || "System",
+        activity: item.activity,
+        occurredAt: item.logDatetime,
+      }));
+      setLogs(mapped);
+    } catch (err) {
+      console.error("Gagal mengambil log:", err);
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  useEffect(() => {
+    fetchLogs(appliedFilters);
+  }, [appliedFilters]);
 
   function updateDraftFilter(field: keyof LogFilters, value: string) {
     setDraftFilters((current) => ({ ...current, [field]: value }));
@@ -283,10 +308,20 @@ export default function LogClient() {
 
             <div>
               Activity Log
-              <div className="page-title-subheading"></div>
+              <div className="page-title-subheading">
+                Catatan riwayat aktivitas pengguna di sistem ALDIS
+              </div>
             </div>
           </div>
-          <div className="page-title-actions"></div>
+          <div className="page-title-actions">
+            <button
+              className="btn btn-sm btn-outline-primary"
+              onClick={() => fetchLogs(appliedFilters)}
+              disabled={loading}
+            >
+              <i className="pe-7s-refresh mr-1"></i> Refresh
+            </button>
+          </div>
         </div>
       </div>
 
@@ -432,8 +467,9 @@ export default function LogClient() {
           <div className="main-card card">
             <div className="card-body">
               <ActivityLogTable
-                key={`${appliedFilterKey}:${resetCount}`}
-                logs={filteredLogs}
+                key={`${appliedFilterKey}:${resetCount}:${logs.length}`}
+                logs={logs}
+                loading={loading}
               />
             </div>
           </div>

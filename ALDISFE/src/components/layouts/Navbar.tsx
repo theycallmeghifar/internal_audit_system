@@ -3,6 +3,7 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import NotificationDropdown from "@/components/layouts/NotificationDropdown";
+import { clearAuthSession, getAuthUser, UserProfile } from "@/lib/auth";
 
 type NavbarProps = {
   onToggleSidebar: () => void;
@@ -12,6 +13,12 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
   const [isProfileOpen, setIsProfileOpen] = useState(false);
   const profileDropdownRef = useRef<HTMLDivElement>(null);
   const [isChangePasswordOpen, setIsChangePasswordOpen] = useState(false);
+  const [currentUser, setCurrentUser] = useState<UserProfile | null>(() => {
+    if (typeof window !== "undefined") {
+      return getAuthUser();
+    }
+    return null;
+  });
   const [oldPassword, setOldPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -38,11 +45,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
     event.preventDefault();
     event.stopPropagation();
 
-    console.log("logout clicked");
-
-    localStorage.clear();
-    sessionStorage.clear();
-
+    clearAuthSession();
     window.location.href = "/login";
   }
 
@@ -167,7 +170,15 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
                       >
                         <div className="avatar-icon-wrapper avatar-icon-md">
                           <div className="avatar-icon rounded-circle bg-primary text-white d-flex align-items-center justify-content-center">
-                            AM
+                            {currentUser?.fullname
+                              ? currentUser.fullname
+                                  .split(" ")
+                                  .filter(Boolean)
+                                  .map((w) => w[0])
+                                  .slice(0, 2)
+                                  .join("")
+                                  .toUpperCase()
+                              : "AD"}
                           </div>
                         </div>
                       </button>
@@ -186,15 +197,23 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
                                 <div className="widget-content-wrapper">
                                   <div className="widget-content-left mr-3">
                                     <div className="avatar-icon rounded-circle bg-white text-primary d-flex align-items-center justify-content-center">
-                                      AM
+                                      {currentUser?.fullname
+                                        ? currentUser.fullname
+                                            .split(" ")
+                                            .filter(Boolean)
+                                            .map((w) => w[0])
+                                            .slice(0, 2)
+                                            .join("")
+                                            .toUpperCase()
+                                        : "AD"}
                                     </div>
                                   </div>
                                   <div className="widget-content-left">
                                     <div className="widget-heading">
-                                      Alina Mcloughlin
+                                      {currentUser?.fullname || "Admin Aldis"}
                                     </div>
                                     <div className="widget-subheading opacity-8">
-                                      Administrator
+                                      {currentUser?.role || "Administrator"}
                                     </div>
                                   </div>
                                 </div>
