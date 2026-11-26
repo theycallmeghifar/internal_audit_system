@@ -30,7 +30,7 @@ In `src/Aldis.Api/appsettings.json` and `src/Aldis.Api/appsettings.Development.j
 ```json
 {
   "ConnectionStrings": {
-    "DefaultConnection": "Host=localhost;Port=5432;Database=aldis;Username=postgres;Password=12345"
+    "DefaultConnection": "Host=localhost;Port=5432;Database=db_aldis;Username=postgres;Password=postgres"
   }
 }
 ```

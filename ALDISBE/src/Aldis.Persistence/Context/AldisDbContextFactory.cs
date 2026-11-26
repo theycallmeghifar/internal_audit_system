@@ -22,7 +22,7 @@ public class AldisDbContextFactory : IDesignTimeDbContextFactory<AldisDbContext>
             .Build();
 
         var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? "Host=localhost;Port=5432;Database=aldis;Username=postgres;Password=12345";
+            ?? "Host=localhost;Port=5432;Database=db_aldis;Username=postgres;Password=postgres";
 
         var builder = new DbContextOptionsBuilder<AldisDbContext>();
         builder.UseNpgsql(connectionString)
