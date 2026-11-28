@@ -1,83 +1,70 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   useCallback,
   useEffect,
-  useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type ReactNode,
 } from "react";
-import { useRouter } from "next/navigation";
 import Swal from "sweetalert2";
+import {
+  getAuditAttachmentApi,
+  getAuditAttachmentUrl,
+  getAuditByIdApi,
+  submitAuditImprovementApi,
+  type AuditAttachment,
+  type AuditChecksheetItem,
+  type AuditDetail,
+  type AuditImprovementFindingData,
+} from "@/lib/api/auditApi";
+import { getAuthUser } from "@/lib/auth";
 
 type FindingCategory = "OFI" | "NC_MINOR" | "NC_MAJOR";
-type SaveStatus = "idle" | "pending" | "saving" | "saved" | "error";
-
-export type AuditForImprovement = {
-  id: string;
-  title: string;
-  department: string;
-  auditDate: string;
-  auditors: string[];
-  auditees: { id: string; name: string }[];
-  checksheetItems: {
-    id: string | number;
-    standardReference: string;
-    question: string;
-    objectiveEvidenceAndFinding: string;
-    category: string;
-    picId: string;
-    dueDate: string;
-    areaDepartmentProcess: string;
-    referenceDocument: string;
-  }[];
-};
-
-type Finding = AuditForImprovement["checksheetItems"][number] & {
-  findingId: string;
-  checkNumber: number;
-  picName: string;
-  category: FindingCategory;
-};
-
-type ImprovementDraft = {
+type Finding = AuditChecksheetItem & { category: FindingCategory };
+type DraftAttachment = { file: File; sourceId: number | null };
+type ImprovementText = {
   completionDate: string;
   causeAnalysis: string;
   correctiveAction: string;
-  attachments: File[];
 };
-
+type ImprovementDraft = ImprovementText & { attachments: DraftAttachment[] };
 type Drafts = Record<string, ImprovementDraft>;
+type SaveStatus = "idle" | "pending" | "saving" | "saved" | "error";
 type RecoverySnapshot = {
-  version: 1;
-  auditId: string;
+  version: 2;
+  userId: number;
+  auditId: number;
+  writerId: string;
+  revision: number;
   savedAt: string;
+  entries: Record<
+    string,
+    { source: string; base: ImprovementText; draft: ImprovementDraft }
+  >;
+};
+type RecoveryCandidate = {
+  snapshot: RecoverySnapshot;
   drafts: Drafts;
+  changedIds: number[];
+  conflictIds: number[];
+  ignoredCount: number;
 };
-
-type FillImprovementProps = {
-  audit?: AuditForImprovement;
-  onSubmit?: (formData: FormData) => Promise<void>;
-};
-
-const MIN_FILES_PER_FINDING = 1;
-const MAX_FILES_PER_FINDING = 3;
-const AUTOSAVE_DELAY = 1200;
 const DRAFT_DATABASE = "aldis-improvement-drafts";
 const DRAFT_STORE = "drafts";
-const ALLOWED_FILES: Record<string, string[]> = {
-  pdf: ["application/pdf"],
-  jpg: ["image/jpeg", "image/pjpeg"],
-  jpeg: ["image/jpeg", "image/pjpeg"],
-  png: ["image/png"],
-  webp: ["image/webp"],
-  gif: ["image/gif"],
-};
+const AUTOSAVE_DELAY = 1200;
+const MAX_FILES = 3;
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 const FILE_ACCEPT =
   ".pdf,.jpg,.jpeg,.png,.webp,.gif,application/pdf,image/jpeg,image/png,image/webp,image/gif";
-const FILE_FORMATS = "PDF, JPG/JPEG, PNG, WEBP, GIF";
-
+const TEXT_FIELDS = [
+  "completionDate",
+  "causeAnalysis",
+  "correctiveAction",
+] as const;
 const CATEGORY_CONFIG: Record<
   FindingCategory,
   { label: string; badge: string }
@@ -86,175 +73,366 @@ const CATEGORY_CONFIG: Record<
   NC_MINOR: { label: "NC Minor", badge: "badge-warning" },
   NC_MAJOR: { label: "NC Major", badge: "badge-danger" },
 };
-
-const DEMO_AUDIT: AuditForImprovement = {
-  id: "audit-ppic-2026-ui-demo",
-  title: "Internal Audit PPIC 2026",
-  department: "PPIC",
-  auditDate: "2026-09-09",
-  auditors: ["Jim", "Stanley"],
-  auditees: [
-    { id: "oscar", name: "Oscar" },
-    { id: "kevin", name: "Kevin" },
-  ],
-  checksheetItems: [
-    {
-      id: 1,
-      standardReference: "4.4.1 & 4.4.2 — Sistem manajemen mutu dan prosesnya",
-      question:
-        "Apakah input dan output setiap proses sudah ditetapkan pada IPSMM?",
-      objectiveEvidenceAndFinding:
-        "Identifikasi input dan output sudah tersedia. Penyajian alur antarproses dapat diperjelas untuk memudahkan penelusuran.",
-      category: "OFI",
-      picId: "oscar",
-      dueDate: "2026-10-09",
-      areaDepartmentProcess: "PPIC / Perencanaan Produksi",
-      referenceDocument: "Form IPSMM",
-    },
-    {
-      id: 2,
-      standardReference: "5.2.2 — Komunikasi Kebijakan Mutu",
-      question:
-        "Apakah kebijakan mutu tersedia dan disosialisasikan kepada karyawan?",
-      objectiveEvidenceAndFinding:
-        "Bukti sosialisasi kebijakan mutu kepada dua karyawan baru belum tersedia saat audit.",
-      category: "NC_MINOR",
-      picId: "kevin",
-      dueDate: "2026-10-16",
-      areaDepartmentProcess: "PPIC / Administrasi",
-      referenceDocument: "Daftar Hadir Sosialisasi Kebijakan Mutu",
-    },
-    {
-      id: 3,
-      standardReference: "5.3 — Peran, Tanggung Jawab dan Wewenang Organisasi",
-      question:
-        "Apakah uraian jabatan dan tanggung jawab telah ditetapkan dan dikomunikasikan?",
-      objectiveEvidenceAndFinding:
-        "Uraian tanggung jawab untuk fungsi yang baru dibentuk belum ditetapkan dan belum dikomunikasikan kepada personel terkait.",
-      category: "NC_MAJOR",
-      picId: "oscar",
-      dueDate: "2026-10-23",
-      areaDepartmentProcess: "PPIC / Pengendalian Produksi",
-      referenceDocument: "Struktur Organisasi dan Uraian Jabatan",
-    },
-  ],
+const FILE_TYPES: Record<string, string[]> = {
+  pdf: ["application/pdf"],
+  jpg: ["image/jpeg", "image/pjpeg"],
+  jpeg: ["image/jpeg", "image/pjpeg"],
+  png: ["image/png"],
+  webp: ["image/webp"],
+  gif: ["image/gif"],
 };
 
-function isFindingCategory(category: string): category is FindingCategory {
+function isId(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value > 0 &&
+    value <= 2147483647
+  );
+}
+
+function parseAuditId(values: string[]): number {
+  if (
+    values.length !== 1 ||
+    !/^[1-9]\d*$/.test(values[0]) ||
+    !isId(Number(values[0]))
+  )
+    throw new Error(
+      "ID audit tidak valid. Buka improvement melalui daftar audit.",
+    );
+  return Number(values[0]);
+}
+
+function normalizedStatus(status: string): string {
+  return status.replace(/[\s_-]/g, "").toLowerCase();
+}
+function isRequired(item: AuditChecksheetItem): boolean {
+  return normalizedStatus(item.status) === "improvementrequired";
+}
+function isFindingCategory(
+  category: string | null,
+): category is FindingCategory {
   return (
     category === "OFI" || category === "NC_MINOR" || category === "NC_MAJOR"
   );
 }
 
-function createFindings(audit: AuditForImprovement): Finding[] {
-  return audit.checksheetItems.flatMap((item, index) => {
-    if (!isFindingCategory(item.category)) return [];
-
-    return [
-      {
-        ...item,
-        category: item.category,
-        findingId: String(item.id),
-        checkNumber: index + 1,
-        picName:
-          audit.auditees.find((auditee) => auditee.id === item.picId)?.name ??
-          "",
-      },
-    ];
+function getRequiredFindings(audit: AuditDetail): Finding[] {
+  return audit.checksheetItems.filter(isRequired).map((item) => {
+    if (!isFindingCategory(item.category))
+      throw new Error(
+        `Kategori Check ${item.checkNumber} tidak sesuai untuk improvement.`,
+      );
+    return { ...item, category: item.category };
   });
 }
 
-function emptyDraft(): ImprovementDraft {
-  return {
-    completionDate: "",
-    causeAnalysis: "",
-    correctiveAction: "",
-    attachments: [],
-  };
+function getImprovementRestriction(audit: AuditDetail): string | null {
+  if (normalizedStatus(audit.status) !== "open")
+    return "Improvement hanya dapat dikirim ketika audit berstatus Open.";
+  if (!audit.permissions.canFillImprovement)
+    return "Anda tidak memiliki izin untuk mengisi improvement audit ini.";
+  return getRequiredFindings(audit).length
+    ? null
+    : "Tidak ada finding yang menunggu improvement.";
 }
 
-function createDrafts(findings: Finding[]): Drafts {
-  return Object.fromEntries(
-    findings.map((finding) => [finding.findingId, emptyDraft()]),
-  );
-}
-
-function isAllowedFile(file: File) {
-  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
-  const mimeTypes = ALLOWED_FILES[extension];
-  return (
-    file.size > 0 &&
-    Boolean(mimeTypes) &&
-    (file.type === "" || mimeTypes.includes(file.type.toLowerCase()))
-  );
-}
-
-function fileKey(file: File) {
-  return `${file.name}:${file.size}:${file.lastModified}`;
-}
-
-function isValidDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+function isValidDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number(value.slice(0, 4)) < 1)
+    return false;
   const date = new Date(`${value}T00:00:00Z`);
   return (
     !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
   );
 }
 
-function formatDate(value: string) {
-  if (!isValidDate(value)) return "Not assigned";
-  return new Intl.DateTimeFormat("en-GB", {
-    day: "2-digit",
-    month: "short",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(`${value}T00:00:00Z`));
+function hasAllowedFileType(file: File): boolean {
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const types = FILE_TYPES[extension];
+  const mimeType = file.type.toLowerCase().split(";")[0].trim();
+  return Boolean(types) && (!mimeType || types.includes(mimeType));
 }
 
-function formatFileSize(size: number) {
-  return size < 1024 * 1024
-    ? `${Math.max(1, Math.round(size / 1024))} KB`
-    : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+function isAllowedFile(file: File): boolean {
+  return (
+    file.size > 0 && file.size <= MAX_FILE_SIZE && hasAllowedFileType(file)
+  );
+}
+function attachmentKey(item: DraftAttachment): string {
+  return item.sourceId !== null
+    ? `server:${item.sourceId}`
+    : `${item.file.name}:${item.file.size}:${item.file.lastModified}:${item.file.type}`;
 }
 
-function getImprovementStatus(draft: ImprovementDraft) {
-  if (
-    isValidDate(draft.completionDate) &&
-    draft.causeAnalysis.trim() &&
-    draft.correctiveAction.trim() &&
-    draft.attachments.length >= MIN_FILES_PER_FINDING &&
-    draft.attachments.length <= MAX_FILES_PER_FINDING &&
-    draft.attachments.every(isAllowedFile)
-  )
-    return "Ready to Submit";
-  if (
-    draft.completionDate ||
-    draft.causeAnalysis.trim() ||
-    draft.correctiveAction.trim() ||
-    draft.attachments.length
-  )
-    return "In Progress";
-  return "Not Started";
-}
-
-function normalizeDraft(value: unknown): ImprovementDraft {
-  if (!value || typeof value !== "object") return emptyDraft();
-  const draft = value as Partial<ImprovementDraft>;
-
+function getInitialText(finding: AuditChecksheetItem): ImprovementText {
   return {
-    completionDate:
-      typeof draft.completionDate === "string" ? draft.completionDate : "",
-    causeAnalysis:
-      typeof draft.causeAnalysis === "string" ? draft.causeAnalysis : "",
-    correctiveAction:
-      typeof draft.correctiveAction === "string" ? draft.correctiveAction : "",
-    attachments: Array.isArray(draft.attachments)
-      ? draft.attachments
-          .filter(
-            (file): file is File => file instanceof File && isAllowedFile(file),
-          )
-          .slice(0, MAX_FILES_PER_FINDING)
-      : [],
+    completionDate: finding.improvement?.completionDate ?? "",
+    causeAnalysis: finding.improvement?.causeAnalysis ?? "",
+    correctiveAction: finding.improvement?.correctiveAction ?? "",
+  };
+}
+
+function createDrafts(findings: Finding[]): Drafts {
+  return Object.fromEntries(
+    findings.map((finding) => [
+      String(finding.id),
+      { ...getInitialText(finding), attachments: [] },
+    ]),
+  );
+}
+
+function findingSignature(finding: AuditChecksheetItem): string {
+  const improvement = finding.improvement;
+  return JSON.stringify([
+    finding.id,
+    finding.standardReference,
+    finding.question,
+    finding.category,
+    finding.picId,
+    finding.dueDate,
+    finding.objectiveEvidenceAndFinding,
+    finding.areaDepartmentProcess,
+    finding.referenceDocument,
+    normalizedStatus(finding.status),
+    improvement
+      ? [
+          improvement.id,
+          improvement.completionDate,
+          improvement.causeAnalysis,
+          improvement.correctiveAction,
+          improvement.reviewDecision,
+          [...improvement.attachments]
+            .sort((a, b) => a.id - b.id)
+            .map((file) => [file.id, file.name, file.mimeType, file.size]),
+        ]
+      : null,
+  ]);
+}
+
+function validateSubmissionContext(
+  initial: AuditDetail,
+  latest: AuditDetail,
+): void {
+  if (initial.id !== latest.id)
+    throw new Error("Data audit yang dimuat tidak sesuai.");
+  const restriction = getImprovementRestriction(latest);
+  if (restriction) throw new Error(restriction);
+  const previous = getRequiredFindings(initial);
+  const current = getRequiredFindings(latest);
+  const currentById = new Map(current.map((finding) => [finding.id, finding]));
+  if (
+    current.length !== previous.length ||
+    previous.some((finding) => {
+      const match = currentById.get(finding.id);
+      return !match || findingSignature(match) !== findingSignature(finding);
+    })
+  )
+    throw new Error(
+      "Data finding berubah di server. Draft Anda dipertahankan. Buka ulang halaman dan periksa data terbaru sebelum submit.",
+    );
+}
+
+function getDraftIssues(draft: ImprovementDraft, finding: Finding): string[] {
+  const issues: string[] = [];
+  if (!isValidDate(draft.completionDate)) issues.push("Completion Date");
+  if (!draft.causeAnalysis.trim())
+    issues.push(
+      finding.category === "OFI" ? "Improvement Rationale" : "Cause Analysis",
+    );
+  if (!draft.correctiveAction.trim())
+    issues.push(
+      finding.category === "OFI" ? "Improvement Action" : "Corrective Action",
+    );
+  if (
+    draft.attachments.length < 1 ||
+    draft.attachments.length > MAX_FILES ||
+    draft.attachments.some((item) => !isAllowedFile(item.file))
+  )
+    issues.push("1–3 file PDF/gambar yang valid, maksimal 5 MB per file");
+  if (!isId(finding.picId) || !finding.dueDate || !isValidDate(finding.dueDate))
+    issues.push("penugasan PIC dan due date dari audit");
+  return issues;
+}
+
+function buildImprovementFormData(
+  audit: AuditDetail,
+  drafts: Drafts,
+): FormData {
+  const restriction = getImprovementRestriction(audit);
+  if (restriction) throw new Error(restriction);
+  const required = getRequiredFindings(audit);
+  if (new Set(required.map((finding) => finding.id)).size !== required.length)
+    throw new Error("ID finding audit terduplikasi.");
+  const formData = new FormData();
+  const findings: AuditImprovementFindingData[] = required.map(
+    (finding, index) => {
+      const draft = drafts[String(finding.id)];
+      if (!draft)
+        throw new Error(
+          `Draft untuk Check ${finding.checkNumber} belum tersedia.`,
+        );
+      const issues = getDraftIssues(draft, finding);
+      if (issues.length)
+        throw new Error(
+          `Lengkapi Check ${finding.checkNumber}: ${issues.join(", ")}.`,
+        );
+      const attachmentField = `attachments[${index}]`;
+      for (const attachment of draft.attachments)
+        formData.append(attachmentField, attachment.file, attachment.file.name);
+      return {
+        findingId: finding.id,
+        completionDate: draft.completionDate,
+        causeAnalysis: draft.causeAnalysis.trim(),
+        correctiveAction: draft.correctiveAction.trim(),
+        attachmentField,
+        attachmentCount: draft.attachments.length,
+      };
+    },
+  );
+  formData.append("auditId", String(audit.id));
+  formData.append("findings", JSON.stringify(findings));
+  return formData;
+}
+
+function addDraftAttachments(
+  current: DraftAttachment[],
+  selected: DraftAttachment[],
+): { attachments: DraftAttachment[]; notice: string | null } {
+  const invalid = selected.find((item) => !isAllowedFile(item.file));
+  if (invalid)
+    throw new Error(
+      `"${invalid.file.name}" tidak dapat ditambahkan. Gunakan PDF, JPG/JPEG, PNG, WEBP, atau GIF, tidak kosong dan maksimal 5 MB.`,
+    );
+  const keys = new Set(current.map(attachmentKey));
+  const unique = selected.filter((item) => {
+    const key = attachmentKey(item);
+    if (keys.has(key)) return false;
+    keys.add(key);
+    return true;
+  });
+  if (current.length + unique.length > MAX_FILES)
+    throw new Error(
+      "Maksimal 3 file per finding. Hapus file lain terlebih dahulu.",
+    );
+  return {
+    attachments: [...current, ...unique],
+    notice:
+      unique.length !== selected.length
+        ? "File duplikat tidak ditambahkan."
+        : null,
+  };
+}
+
+function draftKey(userId: number, auditId: number): string {
+  return `improvement:v2:${userId}:${auditId}`;
+}
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null;
+}
+function isImprovementText(value: unknown): value is ImprovementText {
+  return (
+    isRecord(value) &&
+    TEXT_FIELDS.every((field) => typeof value[field] === "string")
+  );
+}
+
+function isImprovementDraft(value: unknown): value is ImprovementDraft {
+  if (!isRecord(value)) return false;
+
+  const attachments = value.attachments;
+
+  return (
+    isImprovementText(value) &&
+    Array.isArray(attachments) &&
+    attachments.every(
+      (item: unknown) =>
+        isRecord(item) &&
+        item.file instanceof File &&
+        (item.sourceId === null || isId(item.sourceId)),
+    )
+  );
+}
+
+function isRecoverySnapshot(
+  value: unknown,
+  userId: number,
+  auditId: number,
+): value is RecoverySnapshot {
+  if (
+    !isRecord(value) ||
+    value.version !== 2 ||
+    value.userId !== userId ||
+    value.auditId !== auditId ||
+    typeof value.writerId !== "string" ||
+    !value.writerId
+  )
+    return false;
+  if (
+    typeof value.revision !== "number" ||
+    !Number.isInteger(value.revision) ||
+    value.revision < 0 ||
+    typeof value.savedAt !== "string" ||
+    Number.isNaN(Date.parse(value.savedAt))
+  )
+    return false;
+  if (!isRecord(value.entries)) return false;
+  return Object.entries(value.entries).every(
+    ([id, entry]) =>
+      /^[1-9]\d*$/.test(id) &&
+      isId(Number(id)) &&
+      isRecord(entry) &&
+      typeof entry.source === "string" &&
+      isImprovementText(entry.base) &&
+      isImprovementDraft(entry.draft),
+  );
+}
+
+function planRecovery(
+  value: unknown,
+  userId: number,
+  audit: AuditDetail,
+): { candidate: RecoveryCandidate | null; notice: string | null } {
+  if (value === undefined) return { candidate: null, notice: null };
+  if (!isRecoverySnapshot(value, userId, audit.id))
+    return {
+      candidate: null,
+      notice:
+        "Draft lokal tidak sesuai dengan pengguna atau audit ini dan tidak dipulihkan.",
+    };
+  const findings = getRequiredFindings(audit);
+  const drafts = createDrafts(findings);
+  const changedIds: number[] = [];
+  const conflictIds: number[] = [];
+  for (const finding of findings) {
+    const entry = value.entries[String(finding.id)];
+    if (!entry) continue;
+    let changed = entry.draft.attachments.length > 0;
+    const restored = {
+      ...drafts[String(finding.id)],
+      attachments: entry.draft.attachments,
+    };
+    for (const field of TEXT_FIELDS) {
+      if (entry.draft[field] === entry.base[field]) continue;
+      changed = true;
+      restored[field] = entry.draft[field];
+    }
+    if (!changed) continue;
+    drafts[String(finding.id)] = restored;
+    changedIds.push(finding.id);
+    if (entry.source !== findingSignature(finding))
+      conflictIds.push(finding.id);
+  }
+  const activeIds = new Set(findings.map((finding) => String(finding.id)));
+  const ignoredCount = Object.keys(value.entries).filter(
+    (id) => !activeIds.has(id),
+  ).length;
+  return {
+    candidate: changedIds.length
+      ? { snapshot: value, drafts, changedIds, conflictIds, ignoredCount }
+      : null,
+    notice: ignoredCount
+      ? `${ignoredCount} finding pada draft lama sudah tidak menunggu improvement dan tidak dimasukkan ke submission ini.`
+      : null,
   };
 }
 
@@ -263,27 +441,25 @@ function draftTransaction<T>(
   action: (store: IDBObjectStore) => IDBRequest<T>,
 ): Promise<T> {
   return new Promise((resolve, reject) => {
-    const openRequest = indexedDB.open(DRAFT_DATABASE, 1);
+    const open = indexedDB.open(DRAFT_DATABASE, 1);
     let blocked = false;
-
-    openRequest.onupgradeneeded = () => {
-      if (!openRequest.result.objectStoreNames.contains(DRAFT_STORE))
-        openRequest.result.createObjectStore(DRAFT_STORE);
+    open.onupgradeneeded = () => {
+      if (!open.result.objectStoreNames.contains(DRAFT_STORE))
+        open.result.createObjectStore(DRAFT_STORE);
     };
-    openRequest.onerror = () =>
-      reject(openRequest.error ?? new Error("Unable to open draft storage."));
-    openRequest.onblocked = () => {
+    open.onerror = () =>
+      reject(open.error ?? new Error("Penyimpanan draft tidak dapat dibuka."));
+    open.onblocked = () => {
       blocked = true;
-      reject(new Error("Draft storage is blocked by another tab."));
+      reject(new Error("Penyimpanan draft diblokir oleh tab lain."));
     };
-    openRequest.onsuccess = () => {
-      const database = openRequest.result;
+    open.onsuccess = () => {
+      const database = open.result;
       if (blocked) {
         database.close();
         return;
       }
       database.onversionchange = () => database.close();
-
       try {
         const transaction = database.transaction(DRAFT_STORE, mode);
         const request = action(transaction.objectStore(DRAFT_STORE));
@@ -296,7 +472,7 @@ function draftTransaction<T>(
           reject(
             transaction.error ??
               request.error ??
-              new Error("Unable to save the draft."),
+              new Error("Penyimpanan draft dibatalkan."),
           );
         };
         transaction.onerror = () => {
@@ -304,7 +480,7 @@ function draftTransaction<T>(
           reject(
             transaction.error ??
               request.error ??
-              new Error("Draft storage failed."),
+              new Error("Penyimpanan draft gagal."),
           );
         };
       } catch (error) {
@@ -315,6 +491,88 @@ function draftTransaction<T>(
   });
 }
 
+async function deleteOwnedDraft(
+  key: string,
+  writerId: string,
+  revision: number,
+): Promise<void> {
+  await draftTransaction("readwrite", (store) => {
+    const request = store.get(key);
+    request.onsuccess = () => {
+      const value: unknown = request.result;
+      if (
+        isRecord(value) &&
+        value.writerId === writerId &&
+        typeof value.revision === "number" &&
+        value.revision <= revision
+      )
+        store.delete(key);
+    };
+    return request;
+  });
+}
+
+function subscribeSession(onChange: () => void): () => void {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+function getSessionUserId(): number | null {
+  const id = getAuthUser()?.id;
+  return isId(id) ? id : null;
+}
+function getServerUserId(): undefined {
+  return undefined;
+}
+function getOnlineSnapshot(): boolean {
+  return navigator.onLine;
+}
+function getServerOnlineSnapshot(): boolean {
+  return true;
+}
+function subscribeConnection(onChange: () => void): () => void {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
+function assertActor(userId: number): void {
+  if (getSessionUserId() !== userId)
+    throw new Error(
+      "Sesi pengguna berubah. Buka kembali audit dari akun yang sesuai.",
+    );
+}
+function formatDate(value: string | null): string {
+  return value && isValidDate(value)
+    ? new Date(`${value}T00:00:00`).toLocaleDateString("id-ID", {
+        day: "numeric",
+        month: "long",
+        year: "numeric",
+      })
+    : "-";
+}
+function formatFileSize(size: number): string {
+  return size < 1024 * 1024
+    ? `${Math.max(1, Math.round(size / 1024))} KB`
+    : `${(size / 1024 / 1024).toFixed(1)} MB`;
+}
+
+function PageTitle() {
+  return (
+    <div className="app-page-title">
+      <div className="page-title-wrapper">
+        <div className="page-title-heading">
+          <div className="page-title-icon">
+            <i className="pe-7s-tools icon-gradient bg-malibu-beach" />
+          </div>
+          <div>Fill Improvement</div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 function InfoField({
   label,
   children,
@@ -323,603 +581,755 @@ function InfoField({
   children: ReactNode;
 }) {
   return (
-    <div className="aldis-check-context">
-      <div className="aldis-check-context-label text-muted small mb-1">
-        {label}
-      </div>
-      <div
-        className="aldis-check-context-value"
-        style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
-      >
+    <div>
+      <small className="text-muted d-block mb-1">{label}</small>
+      <div style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
         {children}
       </div>
     </div>
   );
 }
 
-function AttachmentRow({
-  file,
+function LocalAttachmentRow({
+  attachment,
   disabled,
   onRemove,
 }: {
-  file: File;
+  attachment: DraftAttachment;
   disabled: boolean;
   onRemove: () => void;
 }) {
-  const [previewUrl, setPreviewUrl] = useState("");
+  const previewRef = useRef<{ file: File; url: string } | null>(null);
+  const file = attachment.file;
+  useEffect(
+    () => () => {
+      const preview = previewRef.current;
+      if (preview?.file === file) {
+        URL.revokeObjectURL(preview.url);
+        previewRef.current = null;
+      }
+    },
+    [file],
+  );
 
-  useEffect(() => {
-    const url = URL.createObjectURL(file);
-    setPreviewUrl(url);
-    return () => URL.revokeObjectURL(url);
-  }, [file]);
+  function previewFile() {
+    if (!isAllowedFile(file)) return;
+    if (previewRef.current?.file !== file) {
+      if (previewRef.current) URL.revokeObjectURL(previewRef.current.url);
+      const blob = file.type
+        ? file
+        : new Blob([file], {
+            type: FILE_TYPES[
+              file.name.split(".").pop()?.toLowerCase() ?? ""
+            ]?.[0],
+          });
+      previewRef.current = { file, url: URL.createObjectURL(blob) };
+    }
+    const url = previewRef.current?.url;
+    if (url) window.open(url, "_blank", "noopener,noreferrer");
+  }
 
   return (
-    <li className="d-flex flex-wrap align-items-center bg-white border rounded p-2 mb-2">
-      <span className="badge badge-light mr-2">
-        {file.name.split(".").pop()?.toUpperCase()}
-      </span>
-      <div
-        className="flex-grow-1 mr-2"
-        style={{ minWidth: 0, flexBasis: "120px" }}
-      >
-        <div style={{ overflowWrap: "anywhere" }}>{file.name}</div>
-        <small className="text-muted">{formatFileSize(file.size)}</small>
-      </div>
-      <div className="d-flex align-items-center mt-1 mb-1">
-        {previewUrl && (
-          <a
-            className="btn btn-sm btn-outline-primary mr-2"
-            href={previewUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            aria-label={`Preview ${file.name}`}
-          >
-            Preview
-          </a>
+    <li
+      className="list-group-item d-flex flex-wrap align-items-center justify-content-between"
+      style={{ gap: ".5rem" }}
+    >
+      <span style={{ overflowWrap: "anywhere" }}>
+        {file.name}{" "}
+        <small className="text-muted">({formatFileSize(file.size)})</small>
+        {attachment.sourceId !== null && (
+          <small className="text-info ml-2">
+            File lama akan diunggah ulang
+          </small>
         )}
+        {!isAllowedFile(file) && (
+          <small className="text-danger d-block">
+            Format atau ukuran file tidak valid. Hapus dan pilih file pengganti.
+          </small>
+        )}
+      </span>
+      <span>
+        <button
+          type="button"
+          className="btn btn-sm btn-outline-primary mr-2"
+          onClick={previewFile}
+          disabled={!isAllowedFile(file)}
+        >
+          Preview
+        </button>
         <button
           type="button"
           className="btn btn-sm btn-outline-danger"
-          disabled={disabled}
           onClick={onRemove}
-          aria-label={`Remove ${file.name}`}
+          disabled={disabled}
         >
           Remove
         </button>
-      </div>
+      </span>
     </li>
   );
 }
 
-export default function FillImprovementClient({
-  audit = DEMO_AUDIT,
-  onSubmit,
-}: FillImprovementProps = {}) {
+export default function FillImprovementClient() {
+  const params = useSearchParams();
+  const userId = useSyncExternalStore<number | null | undefined>(
+    subscribeSession,
+    getSessionUserId,
+    getServerUserId,
+  );
+  let auditId: number;
+  try {
+    auditId = parseAuditId(params.getAll("id"));
+  } catch (error) {
+    return (
+      <>
+        <PageTitle />
+        <div className="alert alert-danger" role="alert">
+          {error instanceof Error ? error.message : "ID audit tidak valid."}
+        </div>
+        <Link href="/audit" className="btn btn-secondary">
+          Back to Audit
+        </Link>
+      </>
+    );
+  }
+  if (userId === undefined)
+    return (
+      <>
+        <PageTitle />
+        <div role="status" className="text-center py-5">
+          <span className="spinner-border spinner-border-sm mr-2" />
+          Memuat sesi pengguna...
+        </div>
+      </>
+    );
+  if (userId === null)
+    return (
+      <>
+        <PageTitle />
+        <div className="alert alert-warning" role="alert">
+          Sesi tidak tersedia. Silakan masuk kembali.
+        </div>
+        <Link href="/audit" className="btn btn-secondary">
+          Back to Audit
+        </Link>
+      </>
+    );
   return (
-    <ImprovementForm
-      key={JSON.stringify(audit)}
-      audit={audit}
-      onSubmit={onSubmit}
+    <ImprovementLoader
+      key={`${userId}:${auditId}`}
+      auditId={auditId}
+      userId={userId}
     />
   );
 }
 
+function ImprovementLoader({
+  auditId,
+  userId,
+}: {
+  auditId: number;
+  userId: number;
+}) {
+  const [loaded, setLoaded] = useState<{
+    audit: AuditDetail;
+    required: Finding[];
+    candidate: RecoveryCandidate | null;
+    notice: string | null;
+  } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    async function load() {
+      try {
+        assertActor(userId);
+        const audit = await getAuditByIdApi(auditId, controller.signal);
+        if (!active) return;
+        if (audit.id !== auditId)
+          throw new Error("Data audit yang dimuat tidak sesuai.");
+        assertActor(userId);
+        const restriction = getImprovementRestriction(audit);
+        if (restriction) throw new Error(restriction);
+        let recovery: ReturnType<typeof planRecovery>;
+        try {
+          const value: unknown = await draftTransaction("readonly", (store) =>
+            store.get(draftKey(userId, auditId)),
+          );
+          recovery = planRecovery(value, userId, audit);
+        } catch {
+          recovery = {
+            candidate: null,
+            notice:
+              "Draft lokal tidak dapat dibaca. Anda tetap dapat mengisi dan mengirim improvement selama halaman ini terbuka.",
+          };
+        }
+        if (active) {
+          assertActor(userId);
+          setLoaded({
+            audit,
+            required: getRequiredFindings(audit),
+            ...recovery,
+          });
+        }
+      } catch (requestError) {
+        if (active)
+          setError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Gagal memuat improvement audit.",
+          );
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [auditId, userId, retry]);
+
+  if (error)
+    return (
+      <>
+        <PageTitle />
+        <div className="alert alert-danger" role="alert">
+          {error}
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary mr-2"
+          onClick={() => {
+            setError(null);
+            setRetry((value) => value + 1);
+          }}
+        >
+          Try Again
+        </button>
+        <Link href="/audit" className="btn btn-secondary">
+          Back to Audit
+        </Link>
+      </>
+    );
+  if (!loaded)
+    return (
+      <>
+        <PageTitle />
+        <div role="status" className="text-center py-5">
+          <span className="spinner-border spinner-border-sm mr-2" />
+          Memuat improvement audit...
+        </div>
+      </>
+    );
+  return <ImprovementForm {...loaded} userId={userId} />;
+}
+
 function ImprovementForm({
   audit,
-  onSubmit,
+  required,
+  candidate,
+  notice,
+  userId,
 }: {
-  audit: AuditForImprovement;
-  onSubmit?: FillImprovementProps["onSubmit"];
+  audit: AuditDetail;
+  required: Finding[];
+  candidate: RecoveryCandidate | null;
+  notice: string | null;
+  userId: number;
 }) {
   const router = useRouter();
-  const findings = useMemo(() => createFindings(audit), [audit]);
-  const draftKey = `improvement:${audit.id}`;
-  const [drafts, setDrafts] = useState<Drafts>(() => createDrafts(findings));
-  const [isAuditInfoOpen, setIsAuditInfoOpen] = useState(true);
-  const [openFindingId, setOpenFindingId] = useState<string | null>(
-    findings[0]?.findingId ?? null,
+  const isOnline = useSyncExternalStore(
+    subscribeConnection,
+    getOnlineSnapshot,
+    getServerOnlineSnapshot,
   );
-  const [isRecoveryReady, setIsRecoveryReady] = useState(false);
-  const [hasRecoveredSession, setHasRecoveredSession] = useState(false);
-  const [isOnline, setIsOnline] = useState(true);
+  const [drafts, setDrafts] = useState<Drafts>(() => createDrafts(required));
+  const [recoveryPending, setRecoveryPending] = useState(Boolean(candidate));
+  const [isChoosingRecovery, setIsChoosingRecovery] = useState(false);
+  const [isAuditInfoOpen, setIsAuditInfoOpen] = useState(true);
+  const [openFindingId, setOpenFindingId] = useState<number | null>(
+    required[0]?.id ?? null,
+  );
   const [saveStatus, setSaveStatus] = useState<SaveStatus>("idle");
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
-  const [storageError, setStorageError] = useState("");
+  const [storageError, setStorageError] = useState<string | null>(null);
   const [attachmentErrors, setAttachmentErrors] = useState<
     Record<string, string>
   >({});
+  const [loadingAttachments, setLoadingAttachments] = useState<string[]>([]);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const draftsRef = useRef(drafts);
   const revisionRef = useRef(0);
   const savedRevisionRef = useRef(0);
-  const saveQueueRef = useRef<Promise<unknown>>(Promise.resolve());
-  const timerRef = useRef<number | null>(null);
+  const queueRef = useRef<Promise<unknown>>(Promise.resolve());
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(false);
+  const resolvedRef = useRef(!candidate);
   const submittingRef = useRef(false);
-  const fileInputsRef = useRef<Record<string, HTMLInputElement | null>>({});
+  const submittedRef = useRef(false);
+  const writerRef = useRef("");
+  const reuseRef = useRef(new Set<string>());
+  const key = draftKey(userId, audit.id);
 
-  useEffect(() => {
-    function updateConnectionStatus() {
-      setIsOnline(navigator.onLine);
+  const makeSnapshot = useCallback(
+    (): RecoverySnapshot => ({
+      version: 2,
+      userId,
+      auditId: audit.id,
+      writerId: writerRef.current,
+      revision: revisionRef.current,
+      savedAt: new Date().toISOString(),
+      entries: Object.fromEntries(
+        required.map((finding) => [
+          String(finding.id),
+          {
+            source: findingSignature(finding),
+            base: getInitialText(finding),
+            draft: draftsRef.current[String(finding.id)],
+          },
+        ]),
+      ),
+    }),
+    [userId, audit.id, required],
+  );
+
+  const persistDraft = useCallback(async (): Promise<void> => {
+    if (!resolvedRef.current || submittedRef.current) return;
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
     }
-
-    updateConnectionStatus();
-    window.addEventListener("online", updateConnectionStatus);
-    window.addEventListener("offline", updateConnectionStatus);
-
-    return () => {
-      window.removeEventListener("online", updateConnectionStatus);
-      window.removeEventListener("offline", updateConnectionStatus);
-    };
-  }, []);
+    const snapshot = makeSnapshot();
+    if (mountedRef.current) setSaveStatus("saving");
+    const task = queueRef.current
+      .catch(() => undefined)
+      .then(() =>
+        draftTransaction("readwrite", (store) => store.put(snapshot, key)),
+      );
+    queueRef.current = task;
+    try {
+      await task;
+      savedRevisionRef.current = Math.max(
+        savedRevisionRef.current,
+        snapshot.revision,
+      );
+      if (
+        mountedRef.current &&
+        !submittedRef.current &&
+        revisionRef.current === snapshot.revision
+      ) {
+        setSaveStatus("saved");
+        setLastSavedAt(snapshot.savedAt);
+        setStorageError(null);
+      }
+    } catch (error) {
+      if (
+        mountedRef.current &&
+        !submittedRef.current &&
+        revisionRef.current === snapshot.revision
+      ) {
+        setSaveStatus("error");
+        setStorageError(
+          "Draft dan file belum tersimpan di perangkat. Coba simpan kembali sebelum meninggalkan halaman.",
+        );
+      }
+      throw error;
+    }
+  }, [key, makeSnapshot]);
 
   useEffect(() => {
     mountedRef.current = true;
+    if (!writerRef.current)
+      writerRef.current =
+        globalThis.crypto?.randomUUID?.() ??
+        `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+    function beforeUnload(event: BeforeUnloadEvent) {
+      if (
+        submittingRef.current ||
+        revisionRef.current !== savedRevisionRef.current
+      ) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
+    }
+    window.addEventListener("beforeunload", beforeUnload);
     return () => {
       mountedRef.current = false;
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-      if (revisionRef.current !== savedRevisionRef.current) {
-        const snapshot: RecoverySnapshot = {
-          version: 1,
-          auditId: audit.id,
-          savedAt: new Date().toISOString(),
-          drafts: draftsRef.current,
-        };
-        saveQueueRef.current = saveQueueRef.current
+      window.removeEventListener("beforeunload", beforeUnload);
+      if (timerRef.current) {
+        clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      if (
+        resolvedRef.current &&
+        !submittedRef.current &&
+        revisionRef.current !== savedRevisionRef.current
+      ) {
+        const snapshot = makeSnapshot();
+        queueRef.current = queueRef.current
           .catch(() => undefined)
           .then(() =>
-            draftTransaction("readwrite", (store) =>
-              store.put(snapshot, draftKey),
-            ),
+            draftTransaction("readwrite", (store) => store.put(snapshot, key)),
           )
           .catch(() => undefined);
       }
     };
-  }, [audit.id, draftKey]);
+  }, [key, makeSnapshot]);
 
-  useEffect(() => {
-    let cancelled = false;
-
-    async function restoreDraft() {
-      try {
-        const snapshot = await draftTransaction<RecoverySnapshot | undefined>(
-          "readonly",
-          (store) => store.get(draftKey),
-        );
-        if (cancelled) return;
-        if (
-          snapshot?.version === 1 &&
-          snapshot.auditId === audit.id &&
-          snapshot.drafts &&
-          typeof snapshot.drafts === "object"
-        ) {
-          const restored = Object.fromEntries(
-            findings.map((finding) => [
-              finding.findingId,
-              normalizeDraft(snapshot.drafts[finding.findingId]),
-            ]),
-          );
-          draftsRef.current = restored;
-          setDrafts(restored);
-          setHasRecoveredSession(
-            Object.values(restored).some(
-              (draft) => getImprovementStatus(draft) !== "Not Started",
-            ),
-          );
-          setLastSavedAt(snapshot.savedAt);
-          setSaveStatus("saved");
-        }
-      } catch {
-        if (!cancelled) {
-          setStorageError(
-            "Draft storage is unavailable. Keep this page open to avoid losing your changes.",
-          );
-          setSaveStatus("error");
-        }
-      } finally {
-        if (!cancelled) setIsRecoveryReady(true);
-      }
-    }
-
-    void restoreDraft();
-    return () => {
-      cancelled = true;
-    };
-  }, [audit.id, draftKey, findings]);
-
-  const persistDraft = useCallback(() => {
-    if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    const revision = revisionRef.current;
-    const snapshot: RecoverySnapshot = {
-      version: 1,
-      auditId: audit.id,
-      savedAt: new Date().toISOString(),
-      drafts: draftsRef.current,
-    };
-    setSaveStatus("saving");
-
-    const save = saveQueueRef.current
-      .catch(() => undefined)
-      .then(() =>
-        draftTransaction("readwrite", (store) => store.put(snapshot, draftKey)),
-      );
-    saveQueueRef.current = save;
-
-    return save
-      .then(() => {
-        savedRevisionRef.current = Math.max(savedRevisionRef.current, revision);
-        if (mountedRef.current && revision === revisionRef.current) {
-          setLastSavedAt(snapshot.savedAt);
-          setStorageError("");
-          setSaveStatus("saved");
-        }
-      })
-      .catch((error: unknown) => {
-        if (mountedRef.current && revision === revisionRef.current) {
-          setStorageError(
-            "Your latest draft could not be saved. Keep this page open and try again.",
-          );
-          setSaveStatus("error");
-        }
-        throw error;
-      });
-  }, [audit.id, draftKey]);
-
-  useEffect(() => {
-    if (
-      !isRecoveryReady ||
-      revisionRef.current === savedRevisionRef.current ||
-      submittingRef.current
-    )
+  function changeDrafts(next: Drafts) {
+    if (!resolvedRef.current || submittingRef.current || submittedRef.current)
       return;
-    timerRef.current = window.setTimeout(() => {
-      void persistDraft().catch(() => undefined);
-    }, AUTOSAVE_DELAY);
-    return () => {
-      if (timerRef.current !== null) window.clearTimeout(timerRef.current);
-    };
-  }, [drafts, isRecoveryReady, persistDraft]);
-
-  useEffect(() => {
-    function handleBeforeUnload(event: BeforeUnloadEvent) {
-      if (revisionRef.current === savedRevisionRef.current) return;
-      event.preventDefault();
-      event.returnValue = "";
-    }
-    window.addEventListener("beforeunload", handleBeforeUnload);
-    return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, []);
-
-  function updateDraft(findingId: string, patch: Partial<ImprovementDraft>) {
-    if (!isRecoveryReady || submittingRef.current) return;
-    const current = draftsRef.current[findingId];
-    if (!current) return;
-    const next = {
-      ...draftsRef.current,
-      [findingId]: { ...current, ...patch },
-    };
     draftsRef.current = next;
     revisionRef.current += 1;
     setDrafts(next);
     setSaveStatus("pending");
+    if (timerRef.current) clearTimeout(timerRef.current);
+    timerRef.current = setTimeout(() => {
+      timerRef.current = null;
+      void persistDraft().catch(() => undefined);
+    }, AUTOSAVE_DELAY);
   }
 
-  function addAttachments(findingId: string, selectedFiles: File[]) {
-    const current = draftsRef.current[findingId];
-    if (!current || !selectedFiles.length || submittingRef.current) return;
-    const fail = (message: string) =>
+  function updateDraft(id: number, patch: Partial<ImprovementDraft>) {
+    const current = draftsRef.current[String(id)];
+    if (current)
+      changeDrafts({
+        ...draftsRef.current,
+        [String(id)]: { ...current, ...patch },
+      });
+  }
+
+  async function chooseRecovery(restore: boolean) {
+    if (!candidate || isChoosingRecovery || resolvedRef.current) return;
+    setIsChoosingRecovery(true);
+    try {
+      if (restore && candidate.conflictIds.length) {
+        const result = await Swal.fire({
+          title: "Data server telah berubah",
+          text: "Draft lokal memiliki perubahan pada finding yang juga berubah di server. Pulihkan lalu periksa kembali setiap isian dan file sebelum submit.",
+          icon: "warning",
+          showCancelButton: true,
+          confirmButtonText: "Pulihkan Draft",
+          cancelButtonText: "Batal",
+        });
+        if (!result.isConfirmed || !mountedRef.current) return;
+      }
+      if (!restore) {
+        await deleteOwnedDraft(
+          key,
+          candidate.snapshot.writerId,
+          candidate.snapshot.revision,
+        );
+        if (!mountedRef.current) return;
+      }
+      resolvedRef.current = true;
+      setRecoveryPending(false);
+      if (restore) changeDrafts(candidate.drafts);
+    } catch {
+      if (mountedRef.current)
+        setStorageError(
+          "Draft lama belum dapat dihapus dari perangkat. Coba lagi atau pilih Pulihkan Draft.",
+        );
+    } finally {
+      if (mountedRef.current) setIsChoosingRecovery(false);
+    }
+  }
+
+  function addAttachments(id: number, selected: DraftAttachment[]) {
+    if (
+      !resolvedRef.current ||
+      submittingRef.current ||
+      submittedRef.current ||
+      !selected.length
+    )
+      return;
+    try {
+      const current = draftsRef.current[String(id)];
+      if (!current) return;
+      const result = addDraftAttachments(current.attachments, selected);
+      if (result.attachments.length !== current.attachments.length)
+        updateDraft(id, { attachments: result.attachments });
       setAttachmentErrors((previous) => ({
         ...previous,
-        [findingId]: message,
+        [String(id)]: result.notice ?? "",
       }));
-    const invalid = selectedFiles.find((file) => !isAllowedFile(file));
-
-    if (invalid) {
-      fail(
-        `"${invalid.name}" cannot be added. Choose a non-empty file in one of these formats: ${FILE_FORMATS}.`,
-      );
-      return;
+    } catch (error) {
+      setAttachmentErrors((previous) => ({
+        ...previous,
+        [String(id)]:
+          error instanceof Error
+            ? error.message
+            : "File tidak dapat ditambahkan.",
+      }));
     }
-
-    const existing = new Set(current.attachments.map(fileKey));
-    const uniqueFiles = selectedFiles.filter((file) => {
-      const key = fileKey(file);
-      if (existing.has(key)) return false;
-      existing.add(key);
-      return true;
-    });
-    const remaining = MAX_FILES_PER_FINDING - current.attachments.length;
-
-    if (uniqueFiles.length > remaining) {
-      fail(
-        `Maximum ${MAX_FILES_PER_FINDING} files per finding. You can add ${remaining} more ${remaining === 1 ? "file" : "files"}. No additional files were added.`,
-      );
-      return;
-    }
-    if (!uniqueFiles.length) {
-      fail("The selected files have already been added to this finding.");
-      return;
-    }
-
-    updateDraft(findingId, {
-      attachments: [...current.attachments, ...uniqueFiles],
-    });
-    setAttachmentErrors((previous) => ({
-      ...previous,
-      [findingId]:
-        uniqueFiles.length < selectedFiles.length
-          ? "Duplicate files were skipped."
-          : "",
-    }));
   }
 
-  function removeAttachment(findingId: string, key: string) {
-    updateDraft(findingId, {
-      attachments: draftsRef.current[findingId].attachments.filter(
-        (file) => fileKey(file) !== key,
-      ),
-    });
-    setAttachmentErrors((previous) => ({ ...previous, [findingId]: "" }));
+  async function reuseAttachment(
+    finding: Finding,
+    attachment: AuditAttachment,
+  ) {
+    const requestKey = `${finding.id}:${attachment.id}`;
+    if (
+      !resolvedRef.current ||
+      submittingRef.current ||
+      submittedRef.current ||
+      reuseRef.current.has(requestKey)
+    )
+      return;
+    if (
+      !finding.improvement?.attachments.some(
+        (item) => item.id === attachment.id,
+      )
+    )
+      return;
+    reuseRef.current.add(requestKey);
+    setLoadingAttachments([...reuseRef.current]);
+    try {
+      assertActor(userId);
+      const blob = await getAuditAttachmentApi(attachment.id);
+      if (!mountedRef.current || submittedRef.current) return;
+      assertActor(userId);
+      const type =
+        !blob.type || blob.type === "application/octet-stream"
+          ? attachment.mimeType
+          : blob.type;
+      addAttachments(finding.id, [
+        {
+          file: new File([blob], attachment.name, { type, lastModified: 0 }),
+          sourceId: attachment.id,
+        },
+      ]);
+    } catch (error) {
+      if (mountedRef.current)
+        setAttachmentErrors((previous) => ({
+          ...previous,
+          [String(finding.id)]:
+            error instanceof Error
+              ? error.message
+              : "File lama gagal diambil. Pilih file dari perangkat Anda.",
+        }));
+    } finally {
+      reuseRef.current.delete(requestKey);
+      if (mountedRef.current) setLoadingAttachments([...reuseRef.current]);
+    }
   }
 
-  const readyCount = findings.filter(
-    (finding) =>
-      getImprovementStatus(drafts[finding.findingId]) === "Ready to Submit",
+  const readyCount = required.filter(
+    (finding) => !getDraftIssues(drafts[String(finding.id)], finding).length,
   ).length;
-  const allReady = findings.length > 0 && readyCount === findings.length;
-  const missingAssignment = findings.some(
-    (finding) => !finding.picName || !isValidDate(finding.dueDate),
-  );
-  const isSavingDraft = saveStatus === "pending" || saveStatus === "saving";
-  const submitDisabledReason = !isRecoveryReady
-    ? "Please wait while the improvement draft is loading."
+  const disabled = recoveryPending || isSubmitting || isSubmitted;
+  const submitDisabledReason = recoveryPending
+    ? "Pilih pemulihan draft terlebih dahulu."
     : isSubmitting
-      ? "Please wait while the improvements are being submitted."
-      : !isOnline
-        ? "Reconnect to the network before submitting improvements."
-        : missingAssignment
-          ? "Every finding must have an assigned PIC and due date."
-          : !allReady
-            ? `Complete all required fields and upload ${MIN_FILES_PER_FINDING}–${MAX_FILES_PER_FINDING} PDF/image files for each finding.`
-            : isSavingDraft
-              ? "Please wait until the latest changes are saved."
+      ? "Submission sedang diproses."
+      : isSubmitted
+        ? "Improvement sudah terkirim."
+        : !isOnline
+          ? "Hubungkan jaringan sebelum submit."
+          : loadingAttachments.length
+            ? "Tunggu pengambilan file lama selesai."
+            : readyCount !== required.length
+              ? "Lengkapi isian dan 1–3 file valid pada semua finding yang menunggu improvement."
               : "";
-  const isSubmitDisabled = Boolean(submitDisabledReason);
-  const submitTooltip =
-    submitDisabledReason || "Submit the completed improvements.";
 
   async function handleBack() {
     if (submittingRef.current) return;
-    if (revisionRef.current !== savedRevisionRef.current) {
+    if (
+      resolvedRef.current &&
+      revisionRef.current !== savedRevisionRef.current
+    ) {
       try {
         await persistDraft();
       } catch {
         const result = await Swal.fire({
-          title: "Leave without saving?",
-          text: "Your latest changes and selected files could not be saved on this device.",
+          title: "Keluar tanpa menyimpan?",
+          text: "Perubahan terakhir dan file belum tersimpan di perangkat.",
           icon: "warning",
           showCancelButton: true,
-          confirmButtonText: "Leave Page",
-          cancelButtonText: "Continue Editing",
-          confirmButtonColor: "#d92550",
+          confirmButtonText: "Keluar",
+          cancelButtonText: "Tetap di Halaman",
         });
         if (!result.isConfirmed) return;
       }
     }
-    router.push("/audit");
+    if (mountedRef.current) router.push("/audit");
   }
 
   async function handleSubmitImprovement() {
-    if (isSubmitDisabled || submittingRef.current || !findings.length) return;
-    const firstIncomplete = findings.find(
-      (finding) =>
-        getImprovementStatus(draftsRef.current[finding.findingId]) !==
-        "Ready to Submit",
-    );
-    if (firstIncomplete) {
-      setOpenFindingId(firstIncomplete.findingId);
-      await Swal.fire({
-        title: "Complete the improvement",
-        text: `Fill in the completion date, analysis or rationale, and action. Upload ${MIN_FILES_PER_FINDING}–${MAX_FILES_PER_FINDING} valid PDF/image files for every finding.`,
-        icon: "warning",
-      });
-      return;
-    }
-    if (missingAssignment) {
-      await Swal.fire({
-        title: "Assignment incomplete",
-        text: "Every finding must have an assigned PIC and due date from the audit.",
-        icon: "warning",
-      });
-      return;
-    }
     if (
-      findings.some((finding) => {
-        const files = draftsRef.current[finding.findingId].attachments;
-        return (
-          files.length < MIN_FILES_PER_FINDING ||
-          files.length > MAX_FILES_PER_FINDING ||
-          files.some((file) => !isAllowedFile(file))
-        );
-      })
-    ) {
-      await Swal.fire({
-        title: "Check the attachments",
-        text: `Each finding requires ${MIN_FILES_PER_FINDING}–${MAX_FILES_PER_FINDING} files: ${FILE_FORMATS}.`,
-        icon: "warning",
-      });
+      submitDisabledReason ||
+      submittingRef.current ||
+      submittedRef.current ||
+      reuseRef.current.size
+    )
       return;
-    }
-
-    const confirmation = await Swal.fire({
-      title: "Submit Improvements?",
-      text: "Please review the improvement details and supporting evidence before continuing.",
-      icon: "question",
-      showCancelButton: true,
-      confirmButtonText: "Continue",
-      cancelButtonText: "Review Again",
-      confirmButtonColor: "#3f6ad8",
-    });
-    if (!confirmation.isConfirmed || submittingRef.current) return;
     submittingRef.current = true;
     setIsSubmitting(true);
-
+    setSubmitError(null);
+    if (timerRef.current) {
+      clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
     try {
-      try {
-        await persistDraft();
-      } catch {
-        if (!onSubmit)
-          throw new Error(
-            "The draft could not be saved on this device. Please try again.",
-          );
-      }
-
-      if (!onSubmit) {
-        await Swal.fire({
-          title: "Improvements Ready",
-          text: "All required details are complete. The draft and attachments are saved on this device; they have not been sent for review.",
-          icon: "info",
-        });
-        return;
-      }
-
-      const formData = new FormData();
-      formData.append("auditId", audit.id);
-      formData.append(
-        "findings",
-        JSON.stringify(
-          findings.map((finding, index) => {
-            const draft = draftsRef.current[finding.findingId];
-            draft.attachments.forEach((file) =>
-              formData.append(`attachments[${index}]`, file, file.name),
-            );
-            return {
-              findingId: finding.findingId,
-              completionDate: draft.completionDate,
-              causeAnalysis: draft.causeAnalysis.trim(),
-              correctiveAction: draft.correctiveAction.trim(),
-              attachmentField: `attachments[${index}]`,
-              attachmentCount: draft.attachments.length,
-            };
-          }),
-        ),
-      );
-
-      await onSubmit(formData);
-      await saveQueueRef.current.catch(() => undefined);
-      try {
-        await draftTransaction("readwrite", (store) => store.delete(draftKey));
-      } catch {
-        setStorageError(
-          "Improvements were submitted, but the local draft could not be cleared.",
-        );
-      }
-      savedRevisionRef.current = revisionRef.current;
-      await Swal.fire({
-        title: "Improvements Submitted",
-        text: "The improvements have been sent for review.",
-        icon: "success",
-        confirmButtonColor: "#3f6ad8",
+      const result = await Swal.fire({
+        title: "Submit Improvements?",
+        text: "Seluruh finding yang menunggu improvement akan dikirim untuk review. Lampiran lama pada finding tersebut akan diganti oleh file yang dipilih di form ini.",
+        icon: "question",
+        showCancelButton: true,
+        confirmButtonText: "Submit",
+        cancelButtonText: "Periksa Kembali",
       });
-      router.push("/audit");
-    } catch (error) {
+      if (!result.isConfirmed || !mountedRef.current) return;
+      await persistDraft().catch(() => undefined);
+      assertActor(userId);
+      if (!navigator.onLine)
+        throw new Error(
+          "Jaringan terputus. Draft tetap tersedia di perangkat.",
+        );
+      const latest = await getAuditByIdApi(audit.id);
+      if (!mountedRef.current) return;
+      validateSubmissionContext(audit, latest);
+      assertActor(userId);
+      const formData = buildImprovementFormData(latest, draftsRef.current);
+      const submittedRevision = revisionRef.current;
+      await submitAuditImprovementApi(audit.id, formData);
+      submittedRef.current = true;
+      let cleanupWarning = false;
+      try {
+        await queueRef.current.catch(() => undefined);
+        await deleteOwnedDraft(key, writerRef.current, submittedRevision);
+      } catch {
+        cleanupWarning = true;
+      }
+      if (!mountedRef.current) return;
+      setIsSubmitted(true);
       await Swal.fire({
-        title: "Unable to continue",
-        text:
+        title: "Improvement berhasil dikirim",
+        text: cleanupWarning
+          ? "Data sudah dikirim untuk review. Salinan draft lokal belum dapat dihapus dan akan diperiksa saat halaman dibuka kembali."
+          : "Data dan lampiran telah dikirim untuk review.",
+        icon: "success",
+        confirmButtonText: "Kembali ke Audit",
+      });
+      if (mountedRef.current) router.push("/audit");
+    } catch (error) {
+      if (mountedRef.current) {
+        const message =
           error instanceof Error
             ? error.message
-            : "Please try again. Your current input has been kept.",
-        icon: "error",
-      });
+            : "Gagal mengirim improvement. Draft tetap tersedia di perangkat.";
+        setSubmitError(message);
+        await Swal.fire({
+          title: "Improvement gagal dikirim",
+          text: message,
+          icon: "error",
+        });
+      }
     } finally {
       submittingRef.current = false;
-      setIsSubmitting(false);
+      if (mountedRef.current) {
+        setIsSubmitting(false);
+        if (
+          !submittedRef.current &&
+          revisionRef.current !== savedRevisionRef.current
+        )
+          void persistDraft().catch(() => undefined);
+      }
     }
   }
 
-  function renderSyncStatus() {
-    if (!isRecoveryReady) {
-      return <span className="text-muted">Loading draft...</span>;
-    }
-
-    if (saveStatus === "error") {
-      return (
-        <span className="text-danger">
-          <i className="lnr-warning mr-1" aria-hidden="true" />
-          Draft could not be saved
-        </span>
-      );
-    }
-
-    if (saveStatus === "pending" || saveStatus === "saving") {
-      return (
-        <span className="text-info">
-          <i className="lnr-sync mr-1" aria-hidden="true" />
-          Saving...
-        </span>
-      );
-    }
-
-    if (!isOnline) {
-      return (
-        <span className="text-warning">
-          <i className="lnr-warning mr-1" aria-hidden="true" />
-          Offline — changes are stored locally
-        </span>
-      );
-    }
-
-    if (saveStatus === "saved") {
-      return (
-        <>
-          <span className="text-success">
-            <i className="lnr-checkmark-circle mr-1" aria-hidden="true" />
-            All changes saved automatically
-          </span>
-
-          {lastSavedAt && (
-            <small className="text-muted ml-2">
-              {new Date(lastSavedAt).toLocaleTimeString("en-GB", {
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </small>
-          )}
-        </>
-      );
-    }
-
-    return <span className="text-muted">Changes are saved automatically</span>;
+  function renderServerAttachments(
+    finding: AuditChecksheetItem,
+    editable: boolean,
+  ) {
+    if (!finding.improvement?.attachments.length) return null;
+    return (
+      <div className="mb-3">
+        <small className="text-muted d-block mb-2">Lampiran sebelumnya</small>
+        <ul className="list-group">
+          {finding.improvement.attachments.map((attachment) => {
+            const busy = loadingAttachments.includes(
+              `${finding.id}:${attachment.id}`,
+            );
+            const selected =
+              editable &&
+              drafts[String(finding.id)].attachments.some(
+                (item) => item.sourceId === attachment.id,
+              );
+            return (
+              <li
+                key={attachment.id}
+                className="list-group-item d-flex flex-wrap align-items-center justify-content-between"
+                style={{ gap: ".5rem" }}
+              >
+                <span style={{ overflowWrap: "anywhere" }}>
+                  {attachment.name}{" "}
+                  <small className="text-muted">
+                    ({formatFileSize(attachment.size)})
+                  </small>
+                </span>
+                <span>
+                  <a
+                    className="btn btn-sm btn-outline-primary mr-2"
+                    href={getAuditAttachmentUrl(attachment.id)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Preview
+                  </a>
+                  <a
+                    className="btn btn-sm btn-outline-secondary mr-2"
+                    href={getAuditAttachmentUrl(attachment.id, true)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Download
+                  </a>
+                  {editable && (
+                    <button
+                      type="button"
+                      className="btn btn-sm btn-outline-info"
+                      disabled={disabled || busy || selected || !isOnline}
+                      onClick={() => {
+                        const match = required.find(
+                          (item) => item.id === finding.id,
+                        );
+                        if (match) void reuseAttachment(match, attachment);
+                      }}
+                    >
+                      {busy
+                        ? "Mengambil..."
+                        : selected
+                          ? "Sudah Dipilih"
+                          : "Gunakan Lagi"}
+                    </button>
+                  )}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      </div>
+    );
   }
 
   return (
     <>
-      <div className="app-page-title">
-        <div className="page-title-wrapper">
-          <div className="page-title-heading">
-            <div className="page-title-icon">
-              <i className="pe-7s-tools icon-gradient bg-malibu-beach" />
-            </div>
-            <div>
-              Fill Improvement
-              <div className="page-title-subheading"></div>
-            </div>
-          </div>
-        </div>
-      </div>
-
+      <PageTitle />
       <div className="row mb-3">
         <div className="col-12">
           <div className="accordion-wrapper">
             <div className="card">
-              <div className="card-header d-flex align-items-center">
+              <div className="card-header">
                 <button
                   type="button"
-                  className="text-left m-0 p-0 btn btn-link btn-block d-flex align-items-center justify-content-between"
+                  className="btn btn-link btn-block text-left p-0 d-flex justify-content-between align-items-center"
                   aria-expanded={isAuditInfoOpen}
                   aria-controls="improvement-audit-info"
-                  onClick={() => setIsAuditInfoOpen((previous) => !previous)}
+                  onClick={() => setIsAuditInfoOpen((value) => !value)}
                 >
                   <span className="card-title m-0">Audit Information</span>
                   <i
@@ -943,20 +1353,37 @@ function ImprovementForm({
                       </InfoField>
                     </div>
                     <div className="col-md-3 mb-3">
+                      <InfoField label="ISO Standard">
+                        {audit.isoStandard}
+                      </InfoField>
+                    </div>
+                    <div className="col-md-3 mb-3">
                       <InfoField label="Audit Date">
                         {formatDate(audit.auditDate)}
                       </InfoField>
                     </div>
+                    <div className="col-md-3 mb-3">
+                      <InfoField label="Audit Time">
+                        {audit.auditTime.slice(0, 5)}
+                      </InfoField>
+                    </div>
+                    <div className="col-md-6 mb-3">
+                      <InfoField label="Status">
+                        {audit.displayStatus || audit.status}
+                      </InfoField>
+                    </div>
                     <div className="col-md-6">
                       <InfoField label="Auditor">
-                        {audit.auditors.join(" & ") || "—"}
+                        {audit.auditors
+                          .map((person) => person.name)
+                          .join(" & ") || "-"}
                       </InfoField>
                     </div>
                     <div className="col-md-6">
                       <InfoField label="Auditee">
                         {audit.auditees
                           .map((person) => person.name)
-                          .join(" & ") || "—"}
+                          .join(" & ") || "-"}
                       </InfoField>
                     </div>
                   </div>
@@ -966,464 +1393,442 @@ function ImprovementForm({
           </div>
         </div>
       </div>
-
-      {hasRecoveredSession && (
-        <div className="alert alert-info d-flex align-items-center justify-content-between">
-          <span>
-            <strong>Improvement draft recovered.</strong> Your saved entries and
-            attachments have been restored.
-          </span>
+      {notice && (
+        <div className="alert alert-info" role="status">
+          {notice}
+        </div>
+      )}
+      {storageError && (
+        <div className="alert alert-warning" role="alert">
+          {storageError}{" "}
+          {!recoveryPending && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-warning ml-2"
+              disabled={isSubmitting || isSubmitted}
+              onClick={() => void persistDraft().catch(() => undefined)}
+            >
+              Simpan Ulang
+            </button>
+          )}
+        </div>
+      )}
+      {recoveryPending && candidate && (
+        <div className="alert alert-warning" role="alert">
+          <strong>Draft lokal ditemukan</strong>
+          <p className="mb-2">
+            Tersimpan{" "}
+            {new Date(candidate.snapshot.savedAt).toLocaleString("id-ID")}.{" "}
+            {candidate.changedIds.length} finding memiliki isian atau file
+            lokal.{" "}
+            {candidate.conflictIds.length > 0 &&
+              `${candidate.conflictIds.length} finding juga berubah di server; periksa kembali setelah pemulihan.`}
+          </p>
+          <ul>
+            {candidate.changedIds.map((id) => (
+              <li key={id}>
+                Check{" "}
+                {required.find((finding) => finding.id === id)?.checkNumber}:{" "}
+                {candidate.drafts[String(id)].attachments
+                  .map((item) => item.file.name)
+                  .join(", ") || "Perubahan isian"}
+              </li>
+            ))}
+          </ul>
           <button
             type="button"
-            className="close ml-3"
-            aria-label="Dismiss recovered draft message"
-            onClick={() => setHasRecoveredSession(false)}
+            className="btn btn-primary btn-sm mr-2"
+            disabled={isChoosingRecovery}
+            onClick={() => void chooseRecovery(true)}
           >
-            <span aria-hidden="true">&times;</span>
+            Pulihkan Draft
+          </button>
+          <button
+            type="button"
+            className="btn btn-outline-secondary btn-sm"
+            disabled={isChoosingRecovery}
+            onClick={() => void chooseRecovery(false)}
+          >
+            Gunakan Data Server
           </button>
         </div>
       )}
-
-      {storageError && (
-        <div className="alert alert-warning" role="alert">
-          {storageError}
+      {!isOnline && (
+        <div className="alert alert-warning" role="status">
+          Anda sedang offline. Isian dan file dapat disimpan di perangkat, lalu
+          dikirim setelah jaringan tersambung.
         </div>
       )}
-      {missingAssignment && (
-        <div className="alert alert-warning" role="alert">
-          Some findings are missing an assigned PIC or due date. Complete the
-          audit assignment before submitting improvements.
+      {submitError && (
+        <div
+          className="alert alert-danger"
+          role="alert"
+          style={{ whiteSpace: "pre-wrap" }}
+        >
+          {submitError}
         </div>
       )}
-
-      <div className="row">
-        <div className="col-12">
-          <div className="main-card card mb-3">
-            <div
-              className="card-header d-flex flex-wrap align-items-center justify-content-between"
-              style={{ height: "auto", minHeight: "3.5rem", gap: "0.5rem" }}
-            >
-              <span className="card-title m-0">Findings</span>
-              <span
-                className="badge badge-pill badge-primary"
-                aria-live="polite"
-              >
-                {readyCount} / {findings.length} Completed
-              </span>
-            </div>
-            <div className="card-body">
-              {findings.length === 0 ? (
-                <div className="alert alert-success mb-0">
-                  No OFI, NC Minor, or NC Major findings require improvement for
-                  this audit.
-                </div>
-              ) : (
-                <div className="aldis-checksheet-accordion">
-                  {findings.map((finding, index) => {
-                    const draft = drafts[finding.findingId];
-                    const status = getImprovementStatus(draft);
-                    const isOpen = openFindingId === finding.findingId;
-                    const category = CATEGORY_CONFIG[finding.category];
-                    const isOfi = finding.category === "OFI";
-                    const domId = `improvement-${encodeURIComponent(finding.findingId)}`;
-                    const remainingFiles =
-                      MAX_FILES_PER_FINDING - draft.attachments.length;
-                    const statusClass =
-                      status === "Ready to Submit"
-                        ? "badge-success"
-                        : status === "In Progress"
-                          ? "badge-warning"
-                          : "badge-secondary";
-
-                    return (
-                      <div
-                        key={finding.findingId}
-                        className="card aldis-check-item"
+      <div className="main-card mb-3 card">
+        <div className="card-header d-flex justify-content-between">
+          <span>Audit Findings &amp; Improvements</span>
+          <span className="badge badge-info">
+            {readyCount}/{required.length} Ready to Submit
+          </span>
+        </div>
+        <div className="card-body">
+          <p className="text-muted">
+            Lengkapi semua finding berstatus ImprovementRequired. File: PDF,
+            JPG/JPEG, PNG, WEBP, GIF; 1–3 file per finding, maksimal 5 MB per
+            file. Lampiran lama akan diganti. Pilih Gunakan Lagi jika file lama
+            tetap diperlukan.
+          </p>
+          <div className="accordion-wrapper aldis-checksheet-accordion">
+            {audit.checksheetItems
+              .filter((item) => isFindingCategory(item.category))
+              .map((finding) => {
+                const editable = isRequired(finding);
+                const draft = editable ? drafts[String(finding.id)] : null;
+                const category =
+                  CATEGORY_CONFIG[finding.category as FindingCategory];
+                const isOfi = finding.category === "OFI";
+                const issues = draft
+                  ? getDraftIssues(draft, finding as Finding)
+                  : [];
+                const isOpen = openFindingId === finding.id;
+                const domId = `improvement-${finding.id}`;
+                return (
+                  <div key={finding.id} className="card aldis-check-item">
+                    <div
+                      className="card-header aldis-check-header"
+                      style={{ height: "auto", minHeight: "3.5rem" }}
+                    >
+                      <button
+                        type="button"
+                        id={`${domId}-heading`}
+                        className="btn btn-link btn-block text-left p-0 aldis-check-toggle"
+                        aria-expanded={isOpen}
+                        aria-controls={`${domId}-content`}
+                        onClick={() =>
+                          setOpenFindingId((value) =>
+                            value === finding.id ? null : finding.id,
+                          )
+                        }
                       >
-                        <div
-                          className="card-header aldis-check-header"
-                          style={{ height: "auto", minHeight: "3.5rem" }}
+                        <span
+                          className="d-flex flex-wrap align-items-center justify-content-between w-100"
+                          style={{ gap: ".5rem" }}
                         >
-                          <button
-                            id={`${domId}-heading`}
-                            type="button"
-                            className="text-left m-0 p-0 btn btn-link btn-block aldis-check-toggle"
-                            aria-expanded={isOpen}
-                            aria-controls={`${domId}-content`}
-                            onClick={() =>
-                              setOpenFindingId((previous) =>
-                                previous === finding.findingId
-                                  ? null
-                                  : finding.findingId,
-                              )
-                            }
-                          >
-                            <span
-                              className="d-flex flex-wrap align-items-center justify-content-between w-100"
-                              style={{ gap: "0.5rem" }}
-                            >
-                              <span
-                                className="d-flex flex-wrap align-items-center"
-                                style={{ gap: "0.75rem" }}
-                              >
-                                <span className="aldis-check-number">
-                                  Finding {String(index + 1).padStart(2, "0")}
-                                </span>
-                                <span className={`badge ${category.badge}`}>
-                                  {category.label}
-                                </span>
-                                <small className="text-muted">
-                                  Check{" "}
-                                  {String(finding.checkNumber).padStart(2, "0")}
-                                </small>
-                              </span>
-                              <span className="d-flex align-items-center">
-                                <span className={`badge mr-3 ${statusClass}`}>
-                                  {status}
-                                </span>
-                                <i
-                                  className={`lnr lnr-chevron-down aldis-accordion-chevron ${isOpen ? "is-open" : ""}`}
-                                  aria-hidden="true"
-                                />
-                              </span>
+                          <span>
+                            <span className="aldis-check-number mr-3">
+                              Check{" "}
+                              {String(finding.checkNumber).padStart(2, "0")}
                             </span>
-                          </button>
+                            <span className={`badge ${category.badge}`}>
+                              {category.label}
+                            </span>
+                          </span>
+                          <span>
+                            <span
+                              className={`badge mr-3 ${editable ? (issues.length ? "badge-warning" : "badge-success") : "badge-secondary"}`}
+                            >
+                              {editable
+                                ? issues.length
+                                  ? "Incomplete"
+                                  : "Ready to Submit"
+                                : finding.status}
+                            </span>
+                            <i
+                              className={`lnr lnr-chevron-down aldis-accordion-chevron ${isOpen ? "is-open" : ""}`}
+                              aria-hidden="true"
+                            />
+                          </span>
+                        </span>
+                      </button>
+                    </div>
+                    <div
+                      id={`${domId}-content`}
+                      className={`collapse ${isOpen ? "show" : ""}`}
+                      role="region"
+                      aria-labelledby={`${domId}-heading`}
+                    >
+                      <div className="card-body">
+                        <div className="row">
+                          <div className="col-md-4 mb-3">
+                            <InfoField label="PIC">
+                              {finding.picName || "Not assigned"}
+                            </InfoField>
+                          </div>
+                          <div className="col-md-4 mb-3">
+                            <InfoField label="Due Date">
+                              {formatDate(finding.dueDate)}
+                            </InfoField>
+                          </div>
+                          <div className="col-md-4 mb-3">
+                            <InfoField label="Standard Reference">
+                              {finding.standardReference || "-"}
+                            </InfoField>
+                          </div>
+                          <div className="col-md-6 mb-3">
+                            <InfoField label="Area / Department / Process">
+                              {finding.areaDepartmentProcess || "-"}
+                            </InfoField>
+                          </div>
+                          <div className="col-md-6 mb-3">
+                            <InfoField label="Audit Reference Document">
+                              {finding.referenceDocument || "-"}
+                            </InfoField>
+                          </div>
+                          <div className="col-12 mb-3">
+                            <InfoField label="Audit Question">
+                              {finding.question}
+                            </InfoField>
+                          </div>
+                          <div className="col-12 mb-4">
+                            <InfoField
+                              label={
+                                isOfi
+                                  ? "Opportunity for Improvement"
+                                  : "Details of Non-Conformity"
+                              }
+                            >
+                              {finding.objectiveEvidenceAndFinding || "-"}
+                            </InfoField>
+                          </div>
                         </div>
-                        <div
-                          id={`${domId}-content`}
-                          role="region"
-                          aria-labelledby={`${domId}-heading`}
-                          className={`collapse ${isOpen ? "show" : ""}`}
-                        >
-                          <div className="card-body">
-                            <div className="row">
-                              <div className="col-md-4 mb-3">
-                                <InfoField label="Finding Category">
-                                  <span className={`badge ${category.badge}`}>
-                                    {category.label}
-                                  </span>
-                                </InfoField>
-                              </div>
-                              <div className="col-md-4 mb-3">
-                                <InfoField label="PIC">
-                                  <strong>
-                                    {finding.picName || "Not assigned"}
-                                  </strong>
-                                </InfoField>
-                              </div>
-                              <div className="col-md-4 mb-3">
-                                <InfoField label="Due Date">
-                                  <strong>{formatDate(finding.dueDate)}</strong>
-                                </InfoField>
-                              </div>
-                              <div className="col-md-6 mb-3">
-                                <InfoField label="Standard Reference">
-                                  {finding.standardReference || "—"}
-                                </InfoField>
-                              </div>
-                              <div className="col-md-6 mb-3">
-                                <InfoField label="Area / Department / Process">
-                                  {finding.areaDepartmentProcess || "—"}
-                                </InfoField>
-                              </div>
-                              <div className="col-12 mb-3">
-                                <InfoField label="Audit Question">
-                                  {finding.question || "—"}
-                                </InfoField>
-                              </div>
-                              <div className="col-12 mb-3">
-                                <InfoField
-                                  label={
-                                    isOfi
-                                      ? "Opportunity for Improvement"
-                                      : "Details of Non-Conformity"
-                                  }
-                                >
-                                  {finding.objectiveEvidenceAndFinding ||
-                                    "No finding details supplied."}
-                                </InfoField>
-                              </div>
-                              <div className="col-12 mb-4">
-                                <InfoField label="Audit Reference Document">
-                                  {finding.referenceDocument || "—"}
-                                </InfoField>
-                              </div>
-                            </div>
-
+                        {draft ? (
+                          <>
                             <fieldset
-                              disabled={!isRecoveryReady || isSubmitting}
+                              disabled={disabled}
                               className="m-0 p-0 border-0"
                               style={{ minWidth: 0 }}
                             >
                               <legend className="h6 border-top pt-3 mb-3">
                                 Improvement Details
                               </legend>
-                              <div className="row">
-                                <div className="col-md-12">
-                                  <div className="position-relative form-group">
-                                    <label
-                                      htmlFor={`${domId}-completion-date`}
-                                      className="aldis-required-label"
-                                    >
-                                      Completion Date
-                                    </label>
-                                    <input
-                                      id={`${domId}-completion-date`}
-                                      name={`improvements[${finding.findingId}][completion_date]`}
-                                      type="date"
-                                      className="form-control"
-                                      value={draft.completionDate}
-                                      onChange={(event) =>
-                                        updateDraft(finding.findingId, {
-                                          completionDate: event.target.value,
-                                        })
-                                      }
-                                      required
-                                    />
-                                  </div>
-                                </div>
-                              </div>
-                              <div className="row">
-                                <div className="col-md-6">
-                                  <div className="position-relative form-group">
-                                    <label
-                                      htmlFor={`${domId}-cause-analysis`}
-                                      className="aldis-required-label"
-                                    >
-                                      {isOfi
-                                        ? "Improvement Rationale"
-                                        : "Cause Analysis"}
-                                    </label>
-                                    <textarea
-                                      id={`${domId}-cause-analysis`}
-                                      name={`improvements[${finding.findingId}][cause_analysis]`}
-                                      className="form-control aldis-textarea-standard-ref-question"
-                                      rows={4}
-                                      placeholder={
-                                        isOfi
-                                          ? "Explain the reason for this improvement..."
-                                          : "Describe the cause of the non-conformity..."
-                                      }
-                                      value={draft.causeAnalysis}
-                                      onChange={(event) =>
-                                        updateDraft(finding.findingId, {
-                                          causeAnalysis: event.target.value,
-                                        })
-                                      }
-                                      required
-                                    />
-                                  </div>
-                                </div>
-                                <div className="col-md-6">
-                                  <div className="position-relative form-group">
-                                    <label
-                                      htmlFor={`${domId}-corrective-action`}
-                                      className="aldis-required-label"
-                                    >
-                                      {isOfi
-                                        ? "Improvement Action"
-                                        : "Corrective Action"}
-                                    </label>
-                                    <textarea
-                                      id={`${domId}-corrective-action`}
-                                      name={`improvements[${finding.findingId}][corrective_action]`}
-                                      className="form-control aldis-textarea-standard-ref-question"
-                                      rows={4}
-                                      placeholder="Describe the action taken and its result..."
-                                      value={draft.correctiveAction}
-                                      onChange={(event) =>
-                                        updateDraft(finding.findingId, {
-                                          correctiveAction: event.target.value,
-                                        })
-                                      }
-                                      required
-                                    />
-                                  </div>
-                                </div>
-                              </div>
-
-                              <div className="border rounded bg-light p-3">
-                                <div
-                                  className="d-flex flex-wrap justify-content-between align-items-center mb-2"
-                                  style={{ gap: "0.5rem" }}
-                                >
-                                  <label
-                                    id={`${domId}-attachments-label`}
-                                    htmlFor={`${domId}-attachments`}
-                                    className="font-weight-bold mb-0 aldis-required-label"
-                                  >
-                                    Supporting Evidence
-                                  </label>
-                                  <span
-                                    className={`badge badge-pill ${draft.attachments.length < MIN_FILES_PER_FINDING ? "badge-warning" : remainingFiles === 0 ? "badge-success" : "badge-secondary"}`}
-                                    aria-live="polite"
-                                  >
-                                    {draft.attachments.length} /{" "}
-                                    {MAX_FILES_PER_FINDING} files
-                                  </span>
-                                </div>
-                                <p
-                                  id={`${domId}-attachments-help`}
-                                  className="small text-muted mb-3"
-                                >
-                                  <strong>
-                                    At least {MIN_FILES_PER_FINDING} file is
-                                    required per finding. Maximum{" "}
-                                    {MAX_FILES_PER_FINDING} files.
-                                  </strong>{" "}
-                                  {FILE_FORMATS} only. Add files together or one
-                                  at a time.
-                                </p>
+                              <div className="form-group">
+                                <label htmlFor={`${domId}-date`}>
+                                  Completion Date{" "}
+                                  <span className="text-danger">*</span>
+                                </label>
                                 <input
-                                  ref={(element) => {
-                                    fileInputsRef.current[finding.findingId] =
-                                      element;
-                                  }}
-                                  id={`${domId}-attachments`}
-                                  name={`improvements[${finding.findingId}][attachments][]`}
-                                  type="file"
-                                  accept={FILE_ACCEPT}
-                                  multiple
-                                  hidden
-                                  aria-required="true"
-                                  aria-describedby={`${domId}-attachments-help`}
-                                  disabled={remainingFiles === 0}
-                                  onChange={(event) => {
-                                    const files = Array.from(
-                                      event.currentTarget.files ?? [],
-                                    );
-                                    event.currentTarget.value = "";
-                                    addAttachments(finding.findingId, files);
-                                  }}
+                                  id={`${domId}-date`}
+                                  type="date"
+                                  className="form-control"
+                                  required
+                                  value={draft.completionDate}
+                                  onChange={(event) =>
+                                    updateDraft(finding.id, {
+                                      completionDate: event.target.value,
+                                    })
+                                  }
                                 />
-                                <div
-                                  className="d-flex flex-wrap align-items-center"
-                                  style={{ gap: "0.75rem" }}
-                                >
-                                  <button
-                                    type="button"
-                                    className="btn btn-outline-primary btn-sm"
-                                    disabled={remainingFiles === 0}
-                                    aria-describedby={`${domId}-attachments-help`}
-                                    onClick={() =>
-                                      fileInputsRef.current[
-                                        finding.findingId
-                                      ]?.click()
-                                    }
-                                  >
-                                    {remainingFiles === 0
-                                      ? `${MAX_FILES_PER_FINDING} Files Added`
-                                      : "Add Files"}
-                                  </button>
-                                  <small className="text-muted">
-                                    {remainingFiles === 0
-                                      ? "Limit reached. Remove a file to add another."
-                                      : `${remainingFiles} ${remainingFiles === 1 ? "slot" : "slots"} available`}
-                                  </small>
-                                </div>
-                                {attachmentErrors[finding.findingId] && (
-                                  <div
-                                    className="alert alert-warning mt-3 mb-0 py-2"
-                                    role="alert"
-                                  >
-                                    {attachmentErrors[finding.findingId]}
-                                  </div>
-                                )}
-                                {draft.attachments.length > 0 ? (
-                                  <ul className="list-unstyled mt-3 mb-0">
-                                    {draft.attachments.map((file) => (
-                                      <AttachmentRow
-                                        key={fileKey(file)}
-                                        file={file}
-                                        disabled={isSubmitting}
-                                        onRemove={() =>
-                                          removeAttachment(
-                                            finding.findingId,
-                                            fileKey(file),
-                                          )
-                                        }
-                                      />
-                                    ))}
-                                  </ul>
-                                ) : (
-                                  <div className="small text-muted mt-3">
-                                    No files added yet. Add at least{" "}
-                                    {MIN_FILES_PER_FINDING} file to submit this
-                                    finding.
-                                  </div>
-                                )}
+                              </div>
+                              <div className="form-group">
+                                <label htmlFor={`${domId}-analysis`}>
+                                  {isOfi
+                                    ? "Improvement Rationale"
+                                    : "Cause Analysis"}{" "}
+                                  <span className="text-danger">*</span>
+                                </label>
+                                <textarea
+                                  id={`${domId}-analysis`}
+                                  className="form-control"
+                                  rows={4}
+                                  required
+                                  value={draft.causeAnalysis}
+                                  onChange={(event) =>
+                                    updateDraft(finding.id, {
+                                      causeAnalysis: event.target.value,
+                                    })
+                                  }
+                                />
+                              </div>
+                              <div className="form-group">
+                                <label htmlFor={`${domId}-action`}>
+                                  {isOfi
+                                    ? "Improvement Action"
+                                    : "Corrective Action"}{" "}
+                                  <span className="text-danger">*</span>
+                                </label>
+                                <textarea
+                                  id={`${domId}-action`}
+                                  className="form-control"
+                                  rows={4}
+                                  required
+                                  value={draft.correctiveAction}
+                                  onChange={(event) =>
+                                    updateDraft(finding.id, {
+                                      correctiveAction: event.target.value,
+                                    })
+                                  }
+                                />
                               </div>
                             </fieldset>
-                          </div>
-                        </div>
+                            {renderServerAttachments(finding, true)}
+                            <div className="form-group">
+                              <label htmlFor={`${domId}-files`}>
+                                Files to Upload{" "}
+                                <span className="text-danger">*</span> (
+                                {draft.attachments.length}/3)
+                              </label>
+                              <input
+                                id={`${domId}-files`}
+                                type="file"
+                                className="form-control-file"
+                                accept={FILE_ACCEPT}
+                                multiple
+                                disabled={disabled}
+                                onChange={(event) => {
+                                  const files = Array.from(
+                                    event.target.files ?? [],
+                                  );
+                                  event.target.value = "";
+                                  addAttachments(
+                                    finding.id,
+                                    files.map((file) => ({
+                                      file,
+                                      sourceId: null,
+                                    })),
+                                  );
+                                }}
+                              />
+                              <small className="text-muted d-block mt-1">
+                                File lama hanya disertakan setelah Anda memilih
+                                Gunakan Lagi.
+                              </small>
+                            </div>
+                            {attachmentErrors[String(finding.id)] && (
+                              <div className="alert alert-warning" role="alert">
+                                {attachmentErrors[String(finding.id)]}
+                              </div>
+                            )}
+                            <ul className="list-group mb-3">
+                              {draft.attachments.map((attachment) => (
+                                <LocalAttachmentRow
+                                  key={attachmentKey(attachment)}
+                                  attachment={attachment}
+                                  disabled={disabled}
+                                  onRemove={() => {
+                                    const current =
+                                      draftsRef.current[String(finding.id)];
+                                    updateDraft(finding.id, {
+                                      attachments: current.attachments.filter(
+                                        (item) =>
+                                          attachmentKey(item) !==
+                                          attachmentKey(attachment),
+                                      ),
+                                    });
+                                    setAttachmentErrors((previous) => ({
+                                      ...previous,
+                                      [String(finding.id)]: "",
+                                    }));
+                                  }}
+                                />
+                              ))}
+                            </ul>
+                            {issues.length > 0 && (
+                              <small className="text-muted">
+                                Belum lengkap: {issues.join(", ")}.
+                              </small>
+                            )}
+                          </>
+                        ) : (
+                          <>
+                            <div className="alert alert-info">
+                              Finding berstatus {finding.status} hanya
+                              ditampilkan dan tidak dikirim ulang.
+                            </div>
+                            <div className="row">
+                              <div className="col-md-4 mb-3">
+                                <InfoField label="Completion Date">
+                                  {formatDate(
+                                    finding.improvement?.completionDate ?? null,
+                                  )}
+                                </InfoField>
+                              </div>
+                              <div className="col-md-8 mb-3">
+                                <InfoField label="Review Decision">
+                                  {finding.improvement?.reviewDecision || "-"}
+                                </InfoField>
+                              </div>
+                              <div className="col-12 mb-3">
+                                <InfoField
+                                  label={
+                                    isOfi
+                                      ? "Improvement Rationale"
+                                      : "Cause Analysis"
+                                  }
+                                >
+                                  {finding.improvement?.causeAnalysis || "-"}
+                                </InfoField>
+                              </div>
+                              <div className="col-12 mb-3">
+                                <InfoField
+                                  label={
+                                    isOfi
+                                      ? "Improvement Action"
+                                      : "Corrective Action"
+                                  }
+                                >
+                                  {finding.improvement?.correctiveAction || "-"}
+                                </InfoField>
+                              </div>
+                            </div>
+                            {renderServerAttachments(finding, false)}
+                          </>
+                        )}
                       </div>
-                    );
-                  })}
-                </div>
-              )}
-            </div>
-            <div
-              className="card-footer d-flex flex-wrap align-items-center justify-content-between"
-              style={{ gap: "1rem" }}
-            >
-              <div aria-live="polite">
-                <div className="mb-1">{renderSyncStatus()}</div>
-
-                {findings.length > 0 && (
-                  <small className={allReady ? "text-success" : "text-muted"}>
-                    {allReady
-                      ? "All findings are complete and ready for submission."
-                      : `${findings.length - readyCount} ${findings.length - readyCount === 1 ? "finding" : "findings"} remaining before submission.`}
-                  </small>
-                )}
-                {saveStatus === "error" && (
-                  <button
-                    type="button"
-                    className="btn btn-link btn-sm"
-                    disabled={isSubmitting}
-                    onClick={() => {
-                      void persistDraft().catch(() => undefined);
-                    }}
-                  >
-                    Retry Save
-                  </button>
-                )}
-              </div>
-              <div
-                className="d-flex align-items-center"
-                style={{ gap: "0.5rem" }}
-              >
-                <button
-                  type="button"
-                  className="btn-hover-shine btn btn-secondary"
-                  disabled={!isRecoveryReady || isSubmitting}
-                  onClick={handleBack}
-                >
-                  Back
-                </button>
-                {findings.length > 0 && (
-                  <div
-                    className="aldis-tooltip-wrapper"
-                    data-tooltip={submitTooltip}
-                    role="group"
-                    aria-label={submitTooltip}
-                    tabIndex={isSubmitDisabled ? 0 : undefined}
-                  >
-                    <button
-                      type="button"
-                      className="btn-hover-shine btn btn-primary"
-                      disabled={isSubmitDisabled}
-                      style={
-                        isSubmitDisabled ? { pointerEvents: "none" } : undefined
-                      }
-                      onClick={handleSubmitImprovement}
-                    >
-                      {isSubmitting ? "Please wait..." : "Submit Improvements"}
-                    </button>
+                    </div>
                   </div>
-                )}
-              </div>
-            </div>
+                );
+              })}
+          </div>
+        </div>
+        <div
+          className="card-footer d-flex flex-wrap justify-content-between align-items-center"
+          style={{ gap: ".75rem" }}
+        >
+          <div
+            role="status"
+            aria-live="polite"
+            className={saveStatus === "error" ? "text-danger" : "text-muted"}
+          >
+            {isSubmitted
+              ? "Improvement sudah dikirim ke server."
+              : recoveryPending
+                ? "Pilih pemulihan draft terlebih dahulu."
+                : saveStatus === "pending" || saveStatus === "saving"
+                  ? "Menyimpan draft di perangkat..."
+                  : saveStatus === "error"
+                    ? "Draft belum tersimpan di perangkat."
+                    : saveStatus === "saved"
+                      ? `Draft tersimpan di perangkat${lastSavedAt ? ` (${new Date(lastSavedAt).toLocaleTimeString("id-ID")})` : ""}; belum dikirim.`
+                      : "Draft otomatis disimpan di perangkat; belum dikirim."}
+          </div>
+          <div>
+            <button
+              type="button"
+              className="btn btn-secondary mr-2"
+              disabled={isSubmitting}
+              onClick={() => void handleBack()}
+            >
+              Back
+            </button>
+            <button
+              type="button"
+              className="btn btn-primary"
+              disabled={Boolean(submitDisabledReason)}
+              title={submitDisabledReason || "Submit Improvements"}
+              onClick={() => void handleSubmitImprovement()}
+            >
+              {isSubmitting && (
+                <span
+                  className="spinner-border spinner-border-sm mr-2"
+                  aria-hidden="true"
+                />
+              )}
+              Submit Improvements
+            </button>
           </div>
         </div>
       </div>

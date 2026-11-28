@@ -30,7 +30,7 @@ In `src/Aldis.Api/appsettings.json` and `src/Aldis.Api/appsettings.Development.j
 ```json
 {
   "ConnectionStrings": {
-    "DefaultConnection": "Host=localhost;Port=5432;Database=aldis;Username=postgres;Password=12345"
+    "DefaultConnection": "Host=localhost;Port=5432;Database=db_aldis;Username=postgres;Password=postgres"
   }
 }
 ```
@@ -42,8 +42,10 @@ In `src/Aldis.Api/appsettings.json` and `src/Aldis.Api/appsettings.Development.j
 Proyek `Aldis.Api` telah dikonfigurasi untuk menjalankan EF Core Migration secara otomatis setiap kali aplikasi dijalankan (`dotnet run`).
 
 Ekstensi migrasi berada di `Aldis.Persistence`:
+
 - File: `src/Aldis.Persistence/Extensions/MigrationExtensions.cs`
 - Dipanggil di `src/Aldis.Api/Program.cs`:
+
   ```csharp
   var app = builder.Build();
 
@@ -52,7 +54,8 @@ Ekstensi migrasi berada di `Aldis.Persistence`:
   ```
 
 Fitur:
-1. Memeriksa apakah ada *pending migrations*.
+
+1. Memeriksa apakah ada _pending migrations_.
 2. Jika ada, migrasi akan dijalankan secara otomatis (`MigrateAsync()`), termasuk membuat database jika belum ada.
 3. Mencatat log informasi ke logger (`Information` / `Warning` / `Error`).
 
@@ -63,6 +66,7 @@ Fitur:
 ### 1. From Solution Root (`ALDISBE`):
 
 #### Add Migration
+
 ```powershell
 dotnet ef migrations add <MigrationName> `
     --project src/Aldis.Persistence `
@@ -70,6 +74,7 @@ dotnet ef migrations add <MigrationName> `
 ```
 
 #### Update Database
+
 ```powershell
 dotnet ef database update `
     --project src/Aldis.Persistence `
@@ -77,6 +82,7 @@ dotnet ef database update `
 ```
 
 #### Remove Last Migration (Before Applying to DB)
+
 ```powershell
 dotnet ef migrations remove `
     --project src/Aldis.Persistence `
@@ -88,12 +94,14 @@ dotnet ef migrations remove `
 ### 2. From Persistence Directory (`ALDISBE/src/Aldis.Persistence`):
 
 #### Add Migration
+
 ```powershell
 cd src/Aldis.Persistence
 dotnet ef migrations add <MigrationName> --startup-project ../Aldis.Api
 ```
 
 #### Update Database
+
 ```powershell
 dotnet ef database update --startup-project ../Aldis.Api
 ```

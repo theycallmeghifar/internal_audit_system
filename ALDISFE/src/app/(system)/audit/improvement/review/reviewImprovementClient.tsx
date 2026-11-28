@@ -1,74 +1,39 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import Image from "next/image";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
 import Swal from "sweetalert2";
+import {
+  getAuditAttachmentApi,
+  getAuditAttachmentUrl,
+  getAuditByIdApi,
+  reviewAuditImprovementApi,
+  type AuditAttachment,
+  type AuditChecksheetItem,
+  type AuditDetail,
+  type AuditImprovement,
+  type AuditReviewDecision,
+  type ReviewAuditImprovementData,
+} from "@/lib/api/auditApi";
+import { getAuthUser } from "@/lib/auth";
 
 type FindingCategory = "OFI" | "NC_MINOR" | "NC_MAJOR";
-export type ReviewDecision = "APPROVE" | "RETURN";
-
-export type ReviewAttachment = {
-  id: string;
-  name: string;
-  mimeType: string;
-  size?: number;
-  url: string;
-};
-
-export type SubmittedImprovement = {
-  id: string;
-  completionDate: string;
-  causeAnalysis: string;
-  correctiveAction: string;
-  attachments: ReviewAttachment[];
-  reviewDecision?: ReviewDecision;
-};
-
-export type AuditForReview = {
-  id: string;
-  title: string;
-  department: string;
-  auditDate: string;
-  auditors: string[];
-  auditees: { id: string; name: string }[];
-  checksheetItems: {
-    id: string | number;
-    standardReference: string;
-    question: string;
-    objectiveEvidenceAndFinding: string;
-    category: string;
-    picId: string;
-    dueDate: string;
-    areaDepartmentProcess: string;
-    referenceDocument: string;
-    improvement?: SubmittedImprovement | null;
-  }[];
-};
-
-export type ReviewSubmission = {
-  auditId: string;
-  findings: {
-    findingId: string;
-    improvementId: string;
-    decision: ReviewDecision;
-  }[];
-};
-
-type ReviewImprovementProps = {
-  audit?: AuditForReview;
-  onSubmit?: (payload: ReviewSubmission) => Promise<void>;
-  backHref?: string;
-};
-
-type Finding = AuditForReview["checksheetItems"][number] & {
-  findingId: string;
-  checkNumber: number;
-  picName: string;
+type Finding = AuditChecksheetItem & {
   category: FindingCategory;
+  findingId: string;
 };
-
-type Decisions = Record<string, ReviewDecision>;
+type ReviewableFinding = Finding & { improvement: AuditImprovement };
+type Decisions = Record<string, AuditReviewDecision>;
+type ReviewAttachment = AuditAttachment;
 type AttachmentPreviewType = "pdf" | "image";
 
 const CATEGORY_CONFIG: Record<
@@ -79,120 +44,179 @@ const CATEGORY_CONFIG: Record<
   NC_MINOR: { label: "NC Minor", badge: "badge-warning" },
   NC_MAJOR: { label: "NC Major", badge: "badge-danger" },
 };
-
-const DEMO_AUDIT: AuditForReview = {
-  id: "audit-ppic-2026-review-demo",
-  title: "Internal Audit PPIC 2026",
-  department: "PPIC",
-  auditDate: "2026-09-09",
-  auditors: ["Jim", "Stanley"],
-  auditees: [
-    { id: "oscar", name: "Oscar" },
-    { id: "kevin", name: "Kevin" },
-  ],
-  checksheetItems: [
-    {
-      id: 1,
-      standardReference: "4.4.1 & 4.4.2 — Sistem manajemen mutu dan prosesnya",
-      question:
-        "Apakah input dan output setiap proses sudah ditetapkan pada IPSMM?",
-      objectiveEvidenceAndFinding:
-        "Identifikasi input dan output sudah tersedia. Penyajian alur antarproses dapat diperjelas untuk memudahkan penelusuran.",
-      category: "OFI",
-      picId: "oscar",
-      dueDate: "2026-10-09",
-      areaDepartmentProcess: "PPIC / Perencanaan Produksi",
-      referenceDocument: "Form IPSMM",
-      improvement: {
-        id: "improvement-1-v1",
-        completionDate: "2026-09-23",
-        causeAnalysis:
-          "Hubungan input dan output antarproses belum ditampilkan dalam satu alur yang mudah ditelusuri.",
-        correctiveAction:
-          "Memperbarui IPSMM dengan diagram hubungan antarproses, kemudian menyosialisasikan perubahan kepada personel PPIC.",
-        attachments: [],
-      },
-    },
-    {
-      id: 2,
-      standardReference: "5.2.2 — Komunikasi Kebijakan Mutu",
-      question:
-        "Apakah kebijakan mutu tersedia dan disosialisasikan kepada karyawan?",
-      objectiveEvidenceAndFinding:
-        "Bukti sosialisasi kebijakan mutu kepada dua karyawan baru belum tersedia saat audit.",
-      category: "NC_MINOR",
-      picId: "kevin",
-      dueDate: "2026-10-16",
-      areaDepartmentProcess: "PPIC / Administrasi",
-      referenceDocument: "Daftar Hadir Sosialisasi Kebijakan Mutu",
-      improvement: {
-        id: "improvement-2-v1",
-        completionDate: "2026-09-24",
-        causeAnalysis:
-          "Checklist orientasi karyawan baru belum mencakup penyimpanan bukti sosialisasi kebijakan mutu.",
-        correctiveAction:
-          "Melaksanakan sosialisasi kepada dua karyawan baru dan menambahkan pemeriksaan bukti sosialisasi pada checklist orientasi.",
-        attachments: [],
-      },
-    },
-    {
-      id: 3,
-      standardReference: "5.3 — Peran, Tanggung Jawab dan Wewenang Organisasi",
-      question:
-        "Apakah uraian jabatan dan tanggung jawab telah ditetapkan dan dikomunikasikan?",
-      objectiveEvidenceAndFinding:
-        "Uraian tanggung jawab untuk fungsi yang baru dibentuk belum ditetapkan dan belum dikomunikasikan kepada personel terkait.",
-      category: "NC_MAJOR",
-      picId: "oscar",
-      dueDate: "2026-10-23",
-      areaDepartmentProcess: "PPIC / Pengendalian Produksi",
-      referenceDocument: "Struktur Organisasi dan Uraian Jabatan",
-      improvement: {
-        id: "improvement-3-v1",
-        completionDate: "2026-09-25",
-        causeAnalysis:
-          "Perubahan struktur organisasi belum diikuti pembaruan uraian jabatan pada fungsi yang baru dibentuk.",
-        correctiveAction:
-          "Menyusun dan mengesahkan uraian jabatan terbaru serta mengomunikasikan tanggung jawab kepada personel terkait.",
-        attachments: [],
-      },
-    },
-  ],
+const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const FILE_MIME_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
 };
 
-function isFindingCategory(category: string): category is FindingCategory {
+function isId(value: unknown): value is number {
   return (
-    category === "OFI" || category === "NC_MINOR" || category === "NC_MAJOR"
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value > 0 &&
+    value <= 2147483647
   );
 }
 
-function createFindings(audit: AuditForReview): Finding[] {
-  return audit.checksheetItems.flatMap((item, index) => {
-    if (!isFindingCategory(item.category)) return [];
+function parseAuditId(values: string[]): number {
+  if (
+    values.length !== 1 ||
+    !/^[1-9]\d*$/.test(values[0]) ||
+    !isId(Number(values[0]))
+  ) {
+    throw new Error("ID audit tidak valid. Buka review melalui daftar audit.");
+  }
+  return Number(values[0]);
+}
 
-    return [
-      {
-        ...item,
-        category: item.category,
-        findingId: String(item.id),
-        checkNumber: index + 1,
-        picName:
-          audit.auditees.find((person) => person.id === item.picId)?.name ?? "",
-      },
-    ];
+function normalizedStatus(value: string): string {
+  return value.replace(/[\s_-]/g, "").toLowerCase();
+}
+
+function isWaitingForReview(item: AuditChecksheetItem): boolean {
+  return normalizedStatus(item.status) === "improvementreview";
+}
+
+function isFindingCategory(value: string | null): value is FindingCategory {
+  return value === "OFI" || value === "NC_MINOR" || value === "NC_MAJOR";
+}
+
+function createFindings(audit: AuditDetail): Finding[] {
+  if (
+    new Set(audit.checksheetItems.map((item) => item.id)).size !==
+    audit.checksheetItems.length
+  ) {
+    throw new Error("Respons audit memiliki ID finding yang terduplikasi.");
+  }
+  return audit.checksheetItems.flatMap((item) => {
+    if (
+      isWaitingForReview(item) &&
+      (!isFindingCategory(item.category) ||
+        !item.improvement ||
+        !isId(item.id) ||
+        !isId(item.improvement.id))
+    ) {
+      throw new Error(
+        `Data improvement pada Check ${item.checkNumber} tidak lengkap. Muat kembali detail audit.`,
+      );
+    }
+    if (!isFindingCategory(item.category)) return [];
+    return [{ ...item, category: item.category, findingId: String(item.id) }];
   });
 }
 
-function isValidDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+function canReview(finding: Finding): finding is ReviewableFinding {
+  return (
+    isWaitingForReview(finding) &&
+    finding.improvement !== null &&
+    isId(finding.id) &&
+    isId(finding.improvement.id)
+  );
+}
+
+function getReviewRestriction(audit: AuditDetail): string | null {
+  if (normalizedStatus(audit.status) !== "open")
+    return "Review improvement hanya tersedia ketika audit berstatus Open.";
+  if (!audit.permissions.canReviewImprovement)
+    return "Anda tidak memiliki izin untuk mereview improvement audit ini.";
+  return createFindings(audit).some(canReview)
+    ? null
+    : "Tidak ada improvement yang menunggu review.";
+}
+
+function createDecisions(findings: Finding[]): Decisions {
+  return Object.fromEntries(
+    findings.filter(canReview).map((finding) => [finding.findingId, "RETURN"]),
+  );
+}
+
+function createReviewSubmission(
+  audit: AuditDetail,
+  decisions: Decisions,
+): ReviewAuditImprovementData {
+  const restriction = getReviewRestriction(audit);
+  if (restriction) throw new Error(restriction);
+  return {
+    findings: createFindings(audit)
+      .filter(canReview)
+      .map((finding) => {
+        const decision = decisions[finding.findingId];
+        if (decision !== "APPROVE" && decision !== "RETURN") {
+          throw new Error(
+            `Pilih keputusan untuk Check ${finding.checkNumber}.`,
+          );
+        }
+        return { findingId: finding.id, improvementId: finding.id, decision };
+      }),
+  };
+}
+
+function reviewSignature(finding: ReviewableFinding): string {
+  const improvement = finding.improvement;
+  return JSON.stringify([
+    finding.id,
+    finding.checkNumber,
+    finding.standardReference,
+    finding.question,
+    finding.objectiveEvidenceAndFinding,
+    finding.category,
+    finding.picId,
+    finding.picName,
+    finding.dueDate,
+    finding.areaDepartmentProcess,
+    finding.referenceDocument,
+    normalizedStatus(finding.status),
+    improvement.id,
+    improvement.completionDate,
+    improvement.causeAnalysis,
+    improvement.correctiveAction,
+    improvement.reviewDecision,
+    [...improvement.attachments]
+      .sort((a, b) => a.id - b.id)
+      .map((file) => [file.id, file.name, file.mimeType, file.size]),
+  ]);
+}
+
+function validateReviewContext(
+  initial: AuditDetail,
+  latest: AuditDetail,
+): void {
+  if (initial.id !== latest.id)
+    throw new Error("Data audit yang dimuat tidak sesuai.");
+  const restriction = getReviewRestriction(latest);
+  if (restriction) throw new Error(restriction);
+  const previous = createFindings(initial).filter(canReview);
+  const current = createFindings(latest).filter(canReview);
+  const currentById = new Map(current.map((finding) => [finding.id, finding]));
+  if (
+    previous.length !== current.length ||
+    previous.some((finding) => {
+      const match = currentById.get(finding.id);
+      return !match || reviewSignature(finding) !== reviewSignature(match);
+    })
+  ) {
+    throw new Error(
+      "Data improvement berubah di server. Pilihan Anda tetap tersedia di halaman ini. Buka ulang review dan periksa improvement terbaru sebelum submit.",
+    );
+  }
+}
+
+function isValidDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number(value.slice(0, 4)) < 1)
+    return false;
   const date = new Date(`${value}T00:00:00Z`);
   return (
     !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
   );
 }
 
-function formatDate(value: string) {
-  if (!isValidDate(value)) return "—";
+function formatDate(value: string | null): string {
+  if (!value || !isValidDate(value)) return "—";
   return new Intl.DateTimeFormat("en-GB", {
     day: "2-digit",
     month: "short",
@@ -201,51 +225,12 @@ function formatDate(value: string) {
   }).format(new Date(`${value}T00:00:00Z`));
 }
 
-function formatFileSize(size?: number) {
-  if (size === undefined || !Number.isFinite(size) || size < 0) return "";
+function formatFileSize(size: number): string {
+  if (!Number.isFinite(size) || size < 0) return "";
   if (size < 1024) return `${size} B`;
   return size < 1024 * 1024
     ? `${Math.round(size / 1024)} KB`
-    : `${(size / (1024 * 1024)).toFixed(1)} MB`;
-}
-
-function canReview(
-  finding: Finding,
-): finding is Finding & { improvement: SubmittedImprovement } {
-  const improvement = finding.improvement;
-  return Boolean(
-    improvement?.id.trim() &&
-    isValidDate(improvement.completionDate) &&
-    improvement.causeAnalysis.trim() &&
-    improvement.correctiveAction.trim(),
-  );
-}
-
-function createDecisions(findings: Finding[]): Decisions {
-  return Object.fromEntries(
-    findings
-      .filter(canReview)
-      .map((finding) => [
-        finding.findingId,
-        finding.improvement.reviewDecision === "APPROVE" ? "APPROVE" : "RETURN",
-      ]),
-  );
-}
-
-function createReviewSubmission(
-  auditId: string,
-  findings: Finding[],
-  decisions: Decisions,
-): ReviewSubmission {
-  return {
-    auditId,
-    findings: findings.filter(canReview).map((finding) => ({
-      findingId: finding.findingId,
-      improvementId: finding.improvement.id,
-      decision:
-        decisions[finding.findingId] === "APPROVE" ? "APPROVE" : "RETURN",
-    })),
-  };
+    : `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function getAttachmentType(
@@ -253,32 +238,90 @@ function getAttachmentType(
 ): AttachmentPreviewType | null {
   const mimeType = file.mimeType.toLowerCase().split(";")[0].trim();
   if (mimeType === "application/pdf") return "pdf";
-  if (["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mimeType))
-    return "image";
+  if (IMAGE_MIME_TYPES.includes(mimeType)) return "image";
   if (mimeType && mimeType !== "application/octet-stream") return null;
-
-  const extension = file.name.split(".").pop()?.toLowerCase();
-  if (extension === "pdf") return "pdf";
-  return extension && ["jpg", "jpeg", "png", "webp", "gif"].includes(extension)
-    ? "image"
-    : null;
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const type = FILE_MIME_TYPES[extension];
+  return type === "application/pdf"
+    ? "pdf"
+    : type && IMAGE_MIME_TYPES.includes(type)
+      ? "image"
+      : null;
 }
 
-function getAttachmentUrl(value: string) {
-  const url = value.trim();
-  if (!url || /[\u0000-\u0020\\]/.test(url)) return "";
-  if (url.startsWith("/") && !url.startsWith("//")) return url;
+function getAttachmentUrl(file: ReviewAttachment, download = false): string {
+  return getAuditAttachmentUrl(file.id, download);
+}
 
-  try {
-    const parsed = new URL(url);
-    return ["https:", "http:"].includes(parsed.protocol) &&
-      !parsed.username &&
-      !parsed.password
-      ? parsed.href
-      : "";
-  } catch {
-    return "";
-  }
+function preparePreviewBlob(file: ReviewAttachment, blob: Blob): Blob {
+  if (!blob.size)
+    throw new Error("Lampiran kosong dan tidak dapat ditampilkan.");
+  const serverType = blob.type.toLowerCase().split(";")[0].trim();
+  const mimeType =
+    !serverType || serverType === "application/octet-stream"
+      ? file.mimeType
+      : serverType;
+  const previewType = getAttachmentType({ ...file, mimeType });
+  if (!previewType || previewType !== getAttachmentType(file))
+    throw new Error("Format lampiran tidak sesuai untuk preview.");
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const normalizedMime = mimeType.toLowerCase().split(";")[0].trim();
+  const canonicalMime =
+    normalizedMime === "application/pdf" ||
+    IMAGE_MIME_TYPES.includes(normalizedMime)
+      ? normalizedMime
+      : FILE_MIME_TYPES[extension];
+  if (!canonicalMime) throw new Error("Format lampiran tidak didukung.");
+  return new Blob([blob], { type: canonicalMime });
+}
+
+function subscribeSession(onChange: () => void): () => void {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
+function getSessionUserId(): number | null {
+  const id = getAuthUser()?.id;
+  return isId(id) ? id : null;
+}
+
+function getServerUserId(): undefined {
+  return undefined;
+}
+function assertActor(userId: number): void {
+  if (getSessionUserId() !== userId)
+    throw new Error(
+      "Sesi pengguna berubah. Buka kembali audit dari akun yang sesuai.",
+    );
+}
+function getOnlineSnapshot(): boolean {
+  return navigator.onLine;
+}
+function getServerOnlineSnapshot(): boolean {
+  return true;
+}
+function subscribeConnection(onChange: () => void): () => void {
+  window.addEventListener("online", onChange);
+  window.addEventListener("offline", onChange);
+  return () => {
+    window.removeEventListener("online", onChange);
+    window.removeEventListener("offline", onChange);
+  };
+}
+
+function PageTitle() {
+  return (
+    <div className="app-page-title">
+      <div className="page-title-wrapper">
+        <div className="page-title-heading">
+          <div className="page-title-icon">
+            <i className="pe-7s-check icon-gradient bg-malibu-beach" />
+          </div>
+          <div>Review Improvement</div>
+        </div>
+      </div>
+    </div>
+  );
 }
 
 function InfoField({
@@ -327,7 +370,7 @@ function AttachmentList({
         <ul className="list-unstyled mb-0">
           {files.map((file) => {
             const previewType = getAttachmentType(file);
-            const url = getAttachmentUrl(file.url);
+            const url = getAttachmentUrl(file);
 
             return (
               <li
@@ -351,6 +394,14 @@ function AttachmentList({
                     {formatFileSize(file.size)}
                   </small>
                 </div>
+                <a
+                  href={getAttachmentUrl(file, true)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-sm btn-outline-secondary"
+                >
+                  Download
+                </a>
                 {url && previewType ? (
                   <button
                     type="button"
@@ -382,7 +433,7 @@ function AttachmentPreview({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [hasError, setHasError] = useState(false);
-  const url = getAttachmentUrl(file.url);
+  const [url, setUrl] = useState<string | null>(null);
   const previewType = getAttachmentType(file);
 
   useEffect(() => {
@@ -397,6 +448,32 @@ function AttachmentPreview({
       if (dialog.open) dialog.close();
     };
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    let objectUrl: string | null = null;
+    async function loadPreview() {
+      try {
+        const blob = await getAuditAttachmentApi(
+          file.id,
+          false,
+          controller.signal,
+        );
+        if (!active) return;
+        objectUrl = URL.createObjectURL(preparePreviewBlob(file, blob));
+        setUrl(objectUrl);
+      } catch {
+        if (active) setHasError(true);
+      }
+    }
+    void loadPreview();
+    return () => {
+      active = false;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [file]);
 
   return (
     <dialog
@@ -439,10 +516,15 @@ function AttachmentPreview({
           </button>
         </div>
         <div className="modal-body bg-light p-2">
-          {hasError || !url || !previewType ? (
+          {hasError || !previewType ? (
             <div className="alert alert-warning m-3" role="alert">
               This attachment could not be displayed. Try opening it in a new
               tab.
+            </div>
+          ) : !url ? (
+            <div className="text-center py-5" role="status">
+              <span className="spinner-border spinner-border-sm mr-2" />
+              Memuat lampiran...
             </div>
           ) : previewType === "pdf" ? (
             <iframe
@@ -486,6 +568,14 @@ function AttachmentPreview({
                 Open in New Tab
               </a>
             )}
+            <a
+              href={getAttachmentUrl(file, true)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-outline-primary btn-sm"
+            >
+              Download
+            </a>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -500,35 +590,143 @@ function AttachmentPreview({
   );
 }
 
-export default function ReviewImprovementClient({
-  audit,
-  onSubmit,
-  backHref = "/audit",
-}: ReviewImprovementProps = {}) {
-  const currentAudit = audit ?? DEMO_AUDIT;
+export default function ReviewImprovementClient() {
+  const params = useSearchParams();
+  const userId = useSyncExternalStore<number | null | undefined>(
+    subscribeSession,
+    getSessionUserId,
+    getServerUserId,
+  );
+  let auditId: number;
+  try {
+    auditId = parseAuditId(params.getAll("id"));
+  } catch (error) {
+    return (
+      <>
+        <PageTitle />
+        <div className="alert alert-danger" role="alert">
+          {error instanceof Error ? error.message : "ID audit tidak valid."}
+        </div>
+        <Link href="/audit" className="btn btn-secondary">
+          Back to Audit
+        </Link>
+      </>
+    );
+  }
+  if (userId === undefined)
+    return (
+      <>
+        <PageTitle />
+        <div className="text-center py-5" role="status">
+          <span className="spinner-border spinner-border-sm mr-2" />
+          Memuat sesi pengguna...
+        </div>
+      </>
+    );
+  if (userId === null)
+    return (
+      <>
+        <PageTitle />
+        <div className="alert alert-warning" role="alert">
+          Sesi tidak tersedia. Silakan masuk kembali.
+        </div>
+        <Link href="/audit" className="btn btn-secondary">
+          Back to Audit
+        </Link>
+      </>
+    );
   return (
-    <ReviewForm
-      key={JSON.stringify(currentAudit)}
-      audit={currentAudit}
-      onSubmit={onSubmit}
-      backHref={backHref}
-      isDemo={!audit}
+    <ReviewLoader
+      key={`${userId}:${auditId}`}
+      auditId={auditId}
+      userId={userId}
     />
   );
 }
 
-function ReviewForm({
-  audit,
-  onSubmit,
-  backHref,
-  isDemo,
+function ReviewLoader({
+  auditId,
+  userId,
 }: {
-  audit: AuditForReview;
-  onSubmit?: ReviewImprovementProps["onSubmit"];
-  backHref: string;
-  isDemo: boolean;
+  auditId: number;
+  userId: number;
 }) {
+  const [audit, setAudit] = useState<AuditDetail | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    async function load() {
+      try {
+        assertActor(userId);
+        const detail = await getAuditByIdApi(auditId, controller.signal);
+        if (!active) return;
+        assertActor(userId);
+        if (detail.id !== auditId)
+          throw new Error("Data audit yang dimuat tidak sesuai.");
+        const restriction = getReviewRestriction(detail);
+        if (restriction) throw new Error(restriction);
+        setAudit(detail);
+      } catch (requestError) {
+        if (active)
+          setError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Gagal memuat review improvement.",
+          );
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [auditId, userId, retry]);
+
+  if (error)
+    return (
+      <>
+        <PageTitle />
+        <div className="alert alert-danger" role="alert">
+          {error}
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary mr-2"
+          onClick={() => {
+            setError(null);
+            setRetry((value) => value + 1);
+          }}
+        >
+          Try Again
+        </button>
+        <Link href="/audit" className="btn btn-secondary">
+          Back to Audit
+        </Link>
+      </>
+    );
+  if (!audit)
+    return (
+      <>
+        <PageTitle />
+        <div className="text-center py-5" role="status">
+          <span className="spinner-border spinner-border-sm mr-2" />
+          Memuat review improvement...
+        </div>
+      </>
+    );
+  return <ReviewForm audit={audit} userId={userId} />;
+}
+
+function ReviewForm({ audit, userId }: { audit: AuditDetail; userId: number }) {
   const router = useRouter();
+  const isOnline = useSyncExternalStore(
+    subscribeConnection,
+    getOnlineSnapshot,
+    getServerOnlineSnapshot,
+  );
   const findings = useMemo(() => createFindings(audit), [audit]);
   const reviewableFindings = useMemo(
     () => findings.filter(canReview),
@@ -538,14 +736,17 @@ function ReviewForm({
   const [decisions, setDecisions] = useState<Decisions>(initialDecisions);
   const [isAuditInfoOpen, setIsAuditInfoOpen] = useState(true);
   const [openFindingId, setOpenFindingId] = useState<string | null>(
-    findings[0]?.findingId ?? null,
+    reviewableFindings[0]?.findingId ?? null,
   );
   const [previewFile, setPreviewFile] = useState<ReviewAttachment | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSubmitted, setIsSubmitted] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const submittingRef = useRef(false);
+  const submittedRef = useRef(false);
+  const mountedRef = useRef(false);
   const allowNavigationRef = useRef(false);
-
+  const decisionsRef = useRef(initialDecisions);
   const approveCount = reviewableFindings.filter(
     (finding) => decisions[finding.findingId] === "APPROVE",
   ).length;
@@ -554,35 +755,44 @@ function ReviewForm({
     JSON.stringify(decisions) !== JSON.stringify(initialDecisions);
 
   useEffect(() => {
-    if (!hasChanges || isSubmitted) return;
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
+  useEffect(() => {
     function handleBeforeUnload(event: BeforeUnloadEvent) {
-      if (allowNavigationRef.current) return;
-      event.preventDefault();
-      event.returnValue = "";
+      if (
+        !allowNavigationRef.current &&
+        (hasChanges || submittingRef.current)
+      ) {
+        event.preventDefault();
+        event.returnValue = "";
+      }
     }
-
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [hasChanges, isSubmitted]);
+  }, [hasChanges]);
 
   function updateDecision(findingId: string, approved: boolean) {
     if (
       submittingRef.current ||
-      isSubmitted ||
+      submittedRef.current ||
       !reviewableFindings.some((finding) => finding.findingId === findingId)
     )
       return;
-    setDecisions((previous) => ({
-      ...previous,
+    const next: Decisions = {
+      ...decisionsRef.current,
       [findingId]: approved ? "APPROVE" : "RETURN",
-    }));
+    };
+    decisionsRef.current = next;
+    setDecisions(next);
   }
 
   async function handleBack() {
     if (submittingRef.current) return;
-
-    if (hasChanges && !isSubmitted) {
+    if (hasChanges && !submittedRef.current) {
       const result = await Swal.fire({
         title: "Leave without submitting?",
         text: "Your review decisions have not been submitted.",
@@ -592,101 +802,83 @@ function ReviewForm({
         cancelButtonText: "Continue Review",
         focusCancel: true,
       });
-      if (!result.isConfirmed) return;
+      if (!result.isConfirmed || !mountedRef.current) return;
     }
-
     allowNavigationRef.current = true;
-    router.push(backHref);
+    if (mountedRef.current) router.push("/audit");
   }
 
   async function handleSubmitReview() {
-    if (submittingRef.current || isSubmitted || !reviewableFindings.length)
+    if (
+      submittingRef.current ||
+      submittedRef.current ||
+      !reviewableFindings.length
+    )
       return;
     submittingRef.current = true;
     setIsSubmitting(true);
-
+    setSubmitError(null);
     try {
-      const payload = createReviewSubmission(audit.id, findings, decisions);
-      const summary = `${approveCount} improvement(s) will be approved and ${returnCount} will be returned.`;
+      assertActor(userId);
+      if (!navigator.onLine)
+        throw new Error("Hubungkan jaringan sebelum mengirim review.");
+      const payload = createReviewSubmission(audit, decisionsRef.current);
+      const approved = payload.findings.filter(
+        (finding) => finding.decision === "APPROVE",
+      ).length;
+      const returned = payload.findings.length - approved;
       const result = await Swal.fire({
         title: "Submit Improvement Review?",
-        text: `${summary} Check your selections before continuing.`,
+        text: `${approved} improvement(s) will be approved and ${returned} will be returned. Check every selection before continuing.`,
         icon: "question",
         showCancelButton: true,
         confirmButtonText: "Submit Review",
         cancelButtonText: "Check Again",
         focusCancel: true,
-        didOpen: () => {
-          const confirmButton = Swal.getConfirmButton();
-          const cancelButton = Swal.getCancelButton();
-
-          if (confirmButton) {
-            confirmButton.style.setProperty(
-              "background-color",
-              "#3f6ad8",
-              "important",
-            );
-
-            confirmButton.style.setProperty(
-              "border-color",
-              "#3f6ad8",
-              "important",
-            );
-
-            confirmButton.style.setProperty("color", "#ffffff", "important");
-          }
-
-          if (cancelButton) {
-            cancelButton.style.setProperty(
-              "background-color",
-              "#6c757d",
-              "important",
-            );
-
-            cancelButton.style.setProperty(
-              "border-color",
-              "#6c757d",
-              "important",
-            );
-
-            cancelButton.style.setProperty("color", "#ffffff", "important");
-          }
-        },
+        confirmButtonColor: "#3f6ad8",
+        cancelButtonColor: "#6c757d",
       });
-      if (!result.isConfirmed) return;
-
-      if (isDemo || !onSubmit) {
-        await Swal.fire({
-          title: "Review Preview",
-          text: `${summary} This is a UI preview. No review decisions have been submitted.`,
-          icon: "info",
-          confirmButtonText: "Back to Review",
-        });
-        return;
-      }
-
-      await onSubmit(payload);
+      if (!result.isConfirmed || !mountedRef.current) return;
+      assertActor(userId);
+      if (!navigator.onLine)
+        throw new Error(
+          "Jaringan terputus. Pilihan review tetap tersedia di halaman ini.",
+        );
+      const latest = await getAuditByIdApi(audit.id);
+      if (!mountedRef.current) return;
+      validateReviewContext(audit, latest);
+      assertActor(userId);
+      await reviewAuditImprovementApi(
+        audit.id,
+        createReviewSubmission(latest, decisionsRef.current),
+      );
+      submittedRef.current = true;
       allowNavigationRef.current = true;
+      if (!mountedRef.current) return;
       setIsSubmitted(true);
       await Swal.fire({
         title: "Review Submitted",
-        text: "Your improvement review has been submitted successfully.",
+        text: "Review improvement berhasil dikirim. Daftar audit akan memuat status terbaru dari server.",
         icon: "success",
         confirmButtonText: "Back to Audit",
       });
-      router.push(backHref);
+      if (mountedRef.current) router.push("/audit");
     } catch (error) {
-      await Swal.fire({
-        title: "Unable to Submit Review",
-        text:
+      if (mountedRef.current) {
+        const message =
           error instanceof Error
             ? error.message
-            : "Please try again. Your selections have been kept.",
-        icon: "error",
-      });
+            : "Gagal mengirim review. Pilihan Anda tetap tersedia di halaman ini.";
+        setSubmitError(message);
+        await Swal.fire({
+          title: "Unable to Submit Review",
+          text: message,
+          icon: "error",
+        });
+      }
     } finally {
       submittingRef.current = false;
-      setIsSubmitting(false);
+      if (mountedRef.current) setIsSubmitting(false);
     }
   }
 
@@ -699,18 +891,25 @@ function ReviewForm({
         .aldis-review-switch .custom-control-input:disabled ~ .custom-control-label { cursor: default; }
       `}</style>
 
-      <div className="app-page-title">
-        <div className="page-title-wrapper">
-          <div className="page-title-heading">
-            <div className="page-title-icon">
-              <i className="pe-7s-check icon-gradient bg-malibu-beach" />
-            </div>
-            <div>
-              Review Improvement
-              <div className="page-title-subheading"></div>
-            </div>
-          </div>
+      <PageTitle />
+      {!isOnline && (
+        <div className="alert alert-warning" role="status">
+          Anda sedang offline. Pilihan tetap tersedia di halaman ini; sambungkan
+          jaringan sebelum submit.
         </div>
+      )}
+      {submitError && (
+        <div
+          className="alert alert-danger"
+          role="alert"
+          style={{ whiteSpace: "pre-wrap" }}
+        >
+          {submitError}
+        </div>
+      )}
+      <div className="alert alert-info" role="status">
+        Switch mati berarti Return, switch menyala berarti Approve. Periksa
+        keputusan untuk seluruh finding yang menunggu review sebelum submit.
       </div>
 
       <div className="row mb-3">
@@ -753,7 +952,9 @@ function ReviewForm({
                     </div>
                     <div className="col-md-6">
                       <InfoField label="Auditor">
-                        {audit.auditors.join(" & ") || "—"}
+                        {audit.auditors
+                          .map((person) => person.name)
+                          .join(" & ") || "—"}
                       </InfoField>
                     </div>
                     <div className="col-md-6">
@@ -794,7 +995,9 @@ function ReviewForm({
                   {findings.map((finding, index) => {
                     const improvement = finding.improvement;
                     const isReviewable = canReview(finding);
-                    const decision = decisions[finding.findingId] ?? "RETURN";
+                    const decision = isReviewable
+                      ? decisions[finding.findingId]
+                      : improvement?.reviewDecision;
                     const isApproved = decision === "APPROVE";
                     const isOpen = openFindingId === finding.findingId;
                     const category = CATEGORY_CONFIG[finding.category];
@@ -849,7 +1052,7 @@ function ReviewForm({
                                   className={`badge mr-3 ${!isReviewable ? "badge-secondary" : isApproved ? "badge-success" : "badge-warning"}`}
                                 >
                                   {!isReviewable
-                                    ? "Not Ready for Review"
+                                    ? finding.status
                                     : isApproved
                                       ? "Approve"
                                       : "Return"}
@@ -981,7 +1184,7 @@ function ReviewForm({
                                   >
                                     {isReviewable
                                       ? "Switch off: Return. Switch on: Approve. Submit Review to confirm your decision."
-                                      : "The submitted improvement must be complete before it can be reviewed."}
+                                      : `Finding berstatus ${finding.status} hanya ditampilkan dan tidak dikirim ulang.`}
                                   </div>
                                 </div>
                                 <div className="custom-control custom-switch aldis-review-switch">
@@ -991,7 +1194,7 @@ function ReviewForm({
                                     type="checkbox"
                                     role="switch"
                                     className="custom-control-input"
-                                    checked={isReviewable && isApproved}
+                                    checked={isApproved}
                                     disabled={
                                       !isReviewable ||
                                       isSubmitting ||
@@ -1011,7 +1214,7 @@ function ReviewForm({
                                     htmlFor={`${domId}-decision`}
                                   >
                                     {!isReviewable
-                                      ? "Unavailable"
+                                      ? finding.status
                                       : isApproved
                                         ? "Approve"
                                         : "Return"}
@@ -1069,9 +1272,15 @@ function ReviewForm({
                   <button
                     type="button"
                     className="btn-hover-shine btn btn-primary"
-                    disabled={isSubmitting || isSubmitted}
+                    disabled={isSubmitting || isSubmitted || !isOnline}
                     onClick={handleSubmitReview}
                   >
+                    {isSubmitting && (
+                      <span
+                        className="spinner-border spinner-border-sm mr-2"
+                        aria-hidden="true"
+                      />
+                    )}
                     {isSubmitting
                       ? "Please wait..."
                       : isSubmitted

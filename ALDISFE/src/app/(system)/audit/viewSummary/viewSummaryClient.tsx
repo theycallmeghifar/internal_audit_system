@@ -1,55 +1,43 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import Link from "next/link";
 import Image from "next/image";
+import { useSearchParams } from "next/navigation";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from "react";
+import {
+  getAuditAttachmentApi,
+  getAuditAttachmentUrl,
+  getAuditSummaryApi,
+  type AuditAttachment,
+  type AuditChecksheetItem,
+  type AuditSummary,
+} from "@/lib/api/auditApi";
+import { getAuthUser } from "@/lib/auth";
+
+type SummaryAttachment = AuditAttachment;
+type AttachmentPreviewType = "pdf" | "image";
+const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
+const FILE_MIME_TYPES: Record<string, string> = {
+  pdf: "application/pdf",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  gif: "image/gif",
+};
 
 type CheckCategory = "OK" | "OFI" | "NC_MINOR" | "NC_MAJOR";
-type AttachmentPreviewType = "pdf" | "image";
-
-export type SummaryAttachment = {
-  id: string;
-  name: string;
-  mimeType: string;
-  size?: number;
-  url: string;
-};
-
-export type SummaryImprovement = {
-  id: string;
-  completionDate: string;
-  causeAnalysis: string;
-  correctiveAction: string;
-  attachments: SummaryAttachment[];
-  reviewDecision?: "APPROVE" | "RETURN" | null;
-};
-
-export type AuditSummaryData = {
-  id: string;
-  title: string;
-  status: string;
-  department: string;
-  auditDate: string;
-  auditors: string[];
-  auditees: { id: string; name: string }[];
-  checksheetItems: {
-    id: string | number;
-    standardReference: string;
-    question: string;
-    objectiveEvidenceAndFinding: string;
-    category: string;
-    picId: string;
-    dueDate: string;
-    areaDepartmentProcess: string;
-    referenceDocument: string;
-    improvement?: SummaryImprovement | null;
-  }[];
-};
-
-type SummaryCheck = AuditSummaryData["checksheetItems"][number] & {
+type SummaryViewData = AuditSummary;
+type SummaryCheck = AuditChecksheetItem & {
   checkId: string;
-  checkNumber: number;
   categoryKey: CheckCategory | null;
-  picName: string;
 };
 
 const CATEGORY_CONFIG: Record<CheckCategory, { label: string; badge: string }> =
@@ -60,113 +48,9 @@ const CATEGORY_CONFIG: Record<CheckCategory, { label: string; badge: string }> =
     NC_MAJOR: { label: "NC Major", badge: "badge-danger" },
   };
 
-const DEMO_AUDIT: AuditSummaryData = {
-  id: "audit-ppic-2026-summary-demo",
-  title: "Internal Audit PPIC 2026",
-  department: "PPIC",
-  auditDate: "2026-09-09",
-  auditors: ["Jim", "Stanley"],
-  auditees: [
-    {
-      id: "oscar",
-      name: "Oscar",
-    },
-    {
-      id: "kevin",
-      name: "Kevin",
-    },
-  ],
-  checksheetItems: [
-    {
-      id: 1,
-      standardReference: "4.4.1 & 4.4.2 — Sistem manajemen mutu dan prosesnya",
-      question:
-        "Apakah input dan output setiap proses sudah ditetapkan pada IPSMM?",
-      objectiveEvidenceAndFinding:
-        "Identifikasi input dan output sudah tersedia. Penyajian alur antarproses dapat diperjelas untuk memudahkan penelusuran.",
-      category: "OFI",
-      picId: "oscar",
-      dueDate: "2026-10-09",
-      areaDepartmentProcess: "PPIC / Perencanaan Produksi",
-      referenceDocument: "Form IPSMM",
-      improvement: {
-        id: "improvement-1-v1",
-        completionDate: "2026-09-23",
-        causeAnalysis:
-          "Hubungan input dan output antarproses belum ditampilkan dalam satu alur yang mudah ditelusuri.",
-        correctiveAction:
-          "Memperbarui IPSMM dengan diagram hubungan antarproses, kemudian menyosialisasikan perubahan kepada personel PPIC.",
-        attachments: [],
-        reviewDecision: "APPROVE",
-      },
-    },
-    {
-      id: 2,
-      standardReference: "5.2.2 — Komunikasi Kebijakan Mutu",
-      question:
-        "Apakah kebijakan mutu tersedia dan disosialisasikan kepada karyawan?",
-      objectiveEvidenceAndFinding:
-        "Bukti sosialisasi kebijakan mutu kepada dua karyawan baru belum tersedia saat audit.",
-      category: "NC_MINOR",
-      picId: "kevin",
-      dueDate: "2026-10-16",
-      areaDepartmentProcess: "PPIC / Administrasi",
-      referenceDocument: "Daftar Hadir Sosialisasi Kebijakan Mutu",
-      improvement: {
-        id: "improvement-2-v1",
-        completionDate: "2026-09-24",
-        causeAnalysis:
-          "Checklist orientasi karyawan baru belum mencakup penyimpanan bukti sosialisasi kebijakan mutu.",
-        correctiveAction:
-          "Melaksanakan sosialisasi kepada dua karyawan baru dan menambahkan pemeriksaan bukti sosialisasi pada checklist orientasi.",
-        attachments: [],
-        reviewDecision: "APPROVE",
-      },
-    },
-    {
-      id: 3,
-      standardReference: "5.3 — Peran, Tanggung Jawab dan Wewenang Organisasi",
-      question:
-        "Apakah uraian jabatan dan tanggung jawab telah ditetapkan dan dikomunikasikan?",
-      objectiveEvidenceAndFinding:
-        "Uraian tanggung jawab untuk fungsi yang baru dibentuk belum ditetapkan dan belum dikomunikasikan kepada personel terkait.",
-      category: "NC_MAJOR",
-      picId: "oscar",
-      dueDate: "2026-10-23",
-      areaDepartmentProcess: "PPIC / Pengendalian Produksi",
-      referenceDocument: "Struktur Organisasi dan Uraian Jabatan",
-      improvement: {
-        id: "improvement-3-v1",
-        completionDate: "2026-09-25",
-        causeAnalysis:
-          "Perubahan struktur organisasi belum diikuti pembaruan uraian jabatan pada fungsi yang baru dibentuk.",
-        correctiveAction:
-          "Menyusun dan mengesahkan uraian jabatan terbaru serta mengomunikasikan tanggung jawab kepada personel terkait.",
-        attachments: [],
-        reviewDecision: "APPROVE",
-      },
-    },
-    {
-      id: 4,
-      standardReference: "7.5 — Informasi terdokumentasi",
-      question:
-        "Apakah dokumen kerja yang digunakan merupakan versi terbaru dan terkendali?",
-      objectiveEvidenceAndFinding:
-        "Dokumen kerja yang diperiksa sesuai dengan daftar induk dokumen. Versi terbaru tersedia dan dapat diakses oleh personel terkait.",
-      category: "OK",
-      picId: "",
-      dueDate: "",
-      areaDepartmentProcess: "PPIC / Pengendalian Dokumen",
-      referenceDocument: "Daftar Induk Dokumen dan Instruksi Kerja PPIC",
-      improvement: null,
-    },
-  ],
-  status: "CLOSED",
-};
-
-function normalizeCategory(value: string): CheckCategory | null {
+function normalizeCategory(value: string | null): CheckCategory | null {
   const category = value
-    .trim()
+    ?.trim()
     .toUpperCase()
     .replace(/[\s-]+/g, "_");
   return category === "OK" ||
@@ -177,73 +61,69 @@ function normalizeCategory(value: string): CheckCategory | null {
     : null;
 }
 
-function requiresImprovement(category: CheckCategory | null) {
+function requiresImprovement(category: CheckCategory | null): boolean {
   return (
     category === "OFI" || category === "NC_MINOR" || category === "NC_MAJOR"
   );
 }
 
-function createChecks(audit: AuditSummaryData): SummaryCheck[] {
-  return audit.checksheetItems.map((item, index) => ({
+function createChecks(audit: SummaryViewData): SummaryCheck[] {
+  return audit.checksheetItems.map((item) => ({
     ...item,
     checkId: String(item.id),
-    checkNumber: index + 1,
     categoryKey: normalizeCategory(item.category),
-    picName:
-      audit.auditees.find((person) => person.id === item.picId)?.name ?? "",
   }));
 }
 
-function getSummaryUnavailableReason(audit: AuditSummaryData): string | null {
-  if (audit.status.trim().toUpperCase() !== "CLOSED") {
-    return "The audit summary is available after the audit status is Closed.";
-  }
-
-  if (audit.checksheetItems.length === 0) {
-    return "No checksheet data is available for this audit.";
-  }
-
-  const checks = createChecks(audit);
-
-  if (checks.some((check) => check.categoryKey === null)) {
-    return "Every check must have a valid category before the audit summary is available.";
-  }
-
-  const pendingCount = checks.filter(
-    (check) =>
-      requiresImprovement(check.categoryKey) &&
-      check.improvement?.reviewDecision !== "APPROVE",
-  ).length;
-
-  if (pendingCount > 0) {
-    return `${pendingCount} ${pendingCount === 1 ? "finding still requires an approved improvement" : "findings still require approved improvements"}. The summary is available once all findings have been approved.`;
-  }
-
-  return null;
-}
-
 function getCategoryCounts(
-  checks: SummaryCheck[],
+  audit: SummaryViewData,
 ): Record<CheckCategory, number> {
-  return checks.reduce<Record<CheckCategory, number>>(
-    (counts, check) => {
-      if (check.categoryKey) counts[check.categoryKey] += 1;
-      return counts;
-    },
-    { OK: 0, OFI: 0, NC_MINOR: 0, NC_MAJOR: 0 },
-  );
+  return {
+    OK: audit.categoryCounts.ok,
+    OFI: audit.categoryCounts.ofi,
+    NC_MINOR: audit.categoryCounts.ncMinor,
+    NC_MAJOR: audit.categoryCounts.ncMajor,
+  };
 }
 
-function isValidDate(value: string) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+function getCheckOutcome(check: SummaryCheck): {
+  label: string;
+  badge: string;
+} {
+  if (check.improvement?.reviewDecision === "APPROVE")
+    return { label: "Improvement Approved", badge: "badge-success" };
+  if (check.improvement?.reviewDecision === "RETURN")
+    return { label: "Improvement Returned", badge: "badge-warning" };
+  if (check.categoryKey === "OK")
+    return { label: "No Improvement Required", badge: "badge-light" };
+  return {
+    label: check.status || "Review result unavailable",
+    badge: "badge-secondary",
+  };
+}
+
+function getReviewResult(decision: string | null): {
+  label: string;
+  badge: string;
+} {
+  if (decision === "APPROVE")
+    return { label: "Approved", badge: "badge-success" };
+  if (decision === "RETURN")
+    return { label: "Returned", badge: "badge-warning" };
+  return { label: decision || "—", badge: "badge-secondary" };
+}
+
+function isValidDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value) || Number(value.slice(0, 4)) < 1)
+    return false;
   const date = new Date(`${value}T00:00:00Z`);
   return (
     !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value
   );
 }
 
-function formatDate(value: string) {
-  if (!isValidDate(value)) return "—";
+function formatDate(value: string | null): string {
+  if (!value || !isValidDate(value)) return "—";
   return new Intl.DateTimeFormat("en-GB", {
     day: "2-digit",
     month: "short",
@@ -252,12 +132,12 @@ function formatDate(value: string) {
   }).format(new Date(`${value}T00:00:00Z`));
 }
 
-function formatFileSize(size?: number) {
-  if (size === undefined || !Number.isFinite(size) || size < 0) return "";
+function formatFileSize(size: number): string {
+  if (!Number.isFinite(size) || size < 0) return "";
   if (size < 1024) return `${size} B`;
   return size < 1024 * 1024
     ? `${Math.round(size / 1024)} KB`
-    : `${(size / (1024 * 1024)).toFixed(1)} MB`;
+    : `${(size / 1024 / 1024).toFixed(1)} MB`;
 }
 
 function getAttachmentType(
@@ -265,32 +145,81 @@ function getAttachmentType(
 ): AttachmentPreviewType | null {
   const mimeType = file.mimeType.toLowerCase().split(";")[0].trim();
   if (mimeType === "application/pdf") return "pdf";
-  if (["image/jpeg", "image/png", "image/webp", "image/gif"].includes(mimeType))
-    return "image";
+  if (IMAGE_MIME_TYPES.includes(mimeType)) return "image";
   if (mimeType && mimeType !== "application/octet-stream") return null;
-
-  const extension = file.name.split(".").pop()?.toLowerCase();
-  if (extension === "pdf") return "pdf";
-  return extension && ["jpg", "jpeg", "png", "webp", "gif"].includes(extension)
-    ? "image"
-    : null;
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const type = FILE_MIME_TYPES[extension];
+  return type === "application/pdf"
+    ? "pdf"
+    : type && IMAGE_MIME_TYPES.includes(type)
+      ? "image"
+      : null;
 }
 
-function getAttachmentUrl(value: string) {
-  const url = value.trim();
-  if (!url || /[\u0000-\u0020\\]/.test(url)) return "";
-  if (url.startsWith("/") && !url.startsWith("//")) return url;
+function getAttachmentUrl(file: SummaryAttachment, download = false): string {
+  return getAuditAttachmentUrl(file.id, download);
+}
 
-  try {
-    const parsed = new URL(url);
-    return ["https:", "http:"].includes(parsed.protocol) &&
-      !parsed.username &&
-      !parsed.password
-      ? parsed.href
-      : "";
-  } catch {
-    return "";
+function preparePreviewBlob(file: SummaryAttachment, blob: Blob): Blob {
+  if (!blob.size)
+    throw new Error("Lampiran kosong dan tidak dapat ditampilkan.");
+  const serverType = blob.type.toLowerCase().split(";")[0].trim();
+  const mimeType =
+    !serverType || serverType === "application/octet-stream"
+      ? file.mimeType
+      : serverType;
+  const previewType = getAttachmentType({ ...file, mimeType });
+  if (!previewType || previewType !== getAttachmentType(file))
+    throw new Error("Format lampiran tidak sesuai untuk preview.");
+  const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
+  const normalizedMime = mimeType.toLowerCase().split(";")[0].trim();
+  const canonicalMime =
+    normalizedMime === "application/pdf" ||
+    IMAGE_MIME_TYPES.includes(normalizedMime)
+      ? normalizedMime
+      : FILE_MIME_TYPES[extension];
+  if (!canonicalMime) throw new Error("Format lampiran tidak didukung.");
+  return new Blob([blob], { type: canonicalMime });
+}
+
+function isId(value: unknown): value is number {
+  return (
+    typeof value === "number" &&
+    Number.isInteger(value) &&
+    value > 0 &&
+    value <= 2147483647
+  );
+}
+
+function parseAuditId(values: string[]): number {
+  if (
+    values.length !== 1 ||
+    !/^[1-9]\d*$/.test(values[0]) ||
+    !isId(Number(values[0]))
+  ) {
+    throw new Error("ID audit tidak valid. Buka summary melalui daftar audit.");
   }
+  return Number(values[0]);
+}
+
+function subscribeSession(onChange: () => void): () => void {
+  window.addEventListener("storage", onChange);
+  return () => window.removeEventListener("storage", onChange);
+}
+
+function getSessionUserId(): number | null {
+  const id = getAuthUser()?.id;
+  return isId(id) ? id : null;
+}
+
+function getServerUserId(): undefined {
+  return undefined;
+}
+function assertActor(userId: number): void {
+  if (getSessionUserId() !== userId)
+    throw new Error(
+      "Sesi pengguna berubah. Buka kembali audit dari akun yang sesuai.",
+    );
 }
 
 function InfoField({
@@ -339,7 +268,7 @@ function AttachmentList({
         <ul className="list-unstyled mb-0">
           {files.map((file) => {
             const previewType = getAttachmentType(file);
-            const url = getAttachmentUrl(file.url);
+            const url = getAttachmentUrl(file);
 
             return (
               <li
@@ -363,6 +292,14 @@ function AttachmentList({
                     {formatFileSize(file.size)}
                   </small>
                 </div>
+                <a
+                  href={getAttachmentUrl(file, true)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="btn btn-sm btn-outline-secondary"
+                >
+                  Download
+                </a>
                 {url && previewType ? (
                   <button
                     type="button"
@@ -394,7 +331,7 @@ function AttachmentPreview({
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
   const [hasError, setHasError] = useState(false);
-  const url = getAttachmentUrl(file.url);
+  const [url, setUrl] = useState<string | null>(null);
   const previewType = getAttachmentType(file);
 
   useEffect(() => {
@@ -409,6 +346,32 @@ function AttachmentPreview({
       if (dialog.open) dialog.close();
     };
   }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    let objectUrl: string | null = null;
+    async function loadPreview() {
+      try {
+        const blob = await getAuditAttachmentApi(
+          file.id,
+          false,
+          controller.signal,
+        );
+        if (!active) return;
+        objectUrl = URL.createObjectURL(preparePreviewBlob(file, blob));
+        setUrl(objectUrl);
+      } catch {
+        if (active) setHasError(true);
+      }
+    }
+    void loadPreview();
+    return () => {
+      active = false;
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [file]);
 
   return (
     <dialog
@@ -451,10 +414,15 @@ function AttachmentPreview({
           </button>
         </div>
         <div className="modal-body bg-light p-2">
-          {hasError || !url || !previewType ? (
+          {hasError || !previewType ? (
             <div className="alert alert-warning m-3" role="alert">
               This attachment could not be displayed. Try opening it in a new
               tab.
+            </div>
+          ) : !url ? (
+            <div className="text-center py-5" role="status">
+              <span className="spinner-border spinner-border-sm mr-2" />
+              Memuat lampiran...
             </div>
           ) : previewType === "pdf" ? (
             <iframe
@@ -498,6 +466,14 @@ function AttachmentPreview({
                 Open in New Tab
               </a>
             )}
+            <a
+              href={getAttachmentUrl(file, true)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-outline-primary btn-sm"
+            >
+              Download
+            </a>
             <button
               type="button"
               className="btn btn-secondary btn-sm"
@@ -530,51 +506,141 @@ function PageTitle() {
   );
 }
 
-export default function ViewSummaryClient({
-  audit,
-}: { audit?: AuditSummaryData } = {}) {
-  const currentAudit = audit ?? DEMO_AUDIT;
-  const unavailableReason = getSummaryUnavailableReason(currentAudit);
-
-  if (unavailableReason) {
+export default function ViewSummaryClient() {
+  const params = useSearchParams();
+  const userId = useSyncExternalStore<number | null | undefined>(
+    subscribeSession,
+    getSessionUserId,
+    getServerUserId,
+  );
+  let auditId: number;
+  try {
+    auditId = parseAuditId(params.getAll("id"));
+  } catch (error) {
     return (
       <>
         <PageTitle />
-        <div className="row">
-          <div className="col-12">
-            <div className="main-card card mb-3">
-              <div className="card-body">
-                <h5 className="card-title">Summary Not Available</h5>
-                <div className="alert alert-warning mb-0" role="status">
-                  {unavailableReason}
-                </div>
-              </div>
-            </div>
-          </div>
+        <div className="alert alert-danger" role="alert">
+          {error instanceof Error ? error.message : "ID audit tidak valid."}
         </div>
+        <Link href="/audit" className="btn btn-secondary">
+          Back to Audit
+        </Link>
       </>
     );
   }
-
+  if (userId === undefined)
+    return (
+      <>
+        <PageTitle />
+        <div className="text-center py-5" role="status">
+          <span className="spinner-border spinner-border-sm mr-2" />
+          Memuat sesi pengguna...
+        </div>
+      </>
+    );
+  if (userId === null)
+    return (
+      <>
+        <PageTitle />
+        <div className="alert alert-warning" role="alert">
+          Sesi tidak tersedia. Silakan masuk kembali.
+        </div>
+        <Link href="/audit" className="btn btn-secondary">
+          Back to Audit
+        </Link>
+      </>
+    );
   return (
-    <SummaryView
-      key={JSON.stringify(currentAudit)}
-      audit={currentAudit}
-      isDemo={!audit}
+    <SummaryLoader
+      key={`${userId}:${auditId}`}
+      auditId={auditId}
+      userId={userId}
     />
   );
 }
 
-function SummaryView({
-  audit,
-  isDemo,
+function SummaryLoader({
+  auditId,
+  userId,
 }: {
-  audit: AuditSummaryData;
-  isDemo: boolean;
+  auditId: number;
+  userId: number;
 }) {
+  const [summary, setSummary] = useState<AuditSummary | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [retry, setRetry] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+    async function load() {
+      try {
+        assertActor(userId);
+        const data = await getAuditSummaryApi(auditId, controller.signal);
+        if (!active) return;
+        assertActor(userId);
+        if (data.id !== auditId)
+          throw new Error("Data summary yang dimuat tidak sesuai.");
+        setSummary(data);
+      } catch (requestError) {
+        if (active)
+          setError(
+            requestError instanceof Error
+              ? requestError.message
+              : "Gagal memuat summary audit.",
+          );
+      }
+    }
+    void load();
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [auditId, userId, retry]);
+
+  if (error)
+    return (
+      <>
+        <PageTitle />
+        <div className="alert alert-danger" role="alert">
+          {error}
+        </div>
+        <button
+          type="button"
+          className="btn btn-primary mr-2"
+          onClick={() => {
+            setError(null);
+            setRetry((value) => value + 1);
+          }}
+        >
+          Try Again
+        </button>
+        <Link href="/audit" className="btn btn-secondary">
+          Back to Audit
+        </Link>
+      </>
+    );
+  if (!summary)
+    return (
+      <>
+        <PageTitle />
+        <div className="text-center py-5" role="status">
+          <span className="spinner-border spinner-border-sm mr-2" />
+          Memuat summary audit...
+        </div>
+      </>
+    );
+  return <SummaryView audit={summary} />;
+}
+
+function SummaryView({ audit }: { audit: SummaryViewData }) {
   const checks = useMemo(() => createChecks(audit), [audit]);
-  const counts = useMemo(() => getCategoryCounts(checks), [checks]);
+  const counts = useMemo(() => getCategoryCounts(audit), [audit]);
   const findingCount = counts.OFI + counts.NC_MINOR + counts.NC_MAJOR;
+  const unknownCount = checks.filter(
+    (check) => check.categoryKey === null,
+  ).length;
   const [isAuditInfoOpen, setIsAuditInfoOpen] = useState(true);
   const [openCheckId, setOpenCheckId] = useState<string | null>(
     checks[0]?.checkId ?? null,
@@ -587,12 +653,6 @@ function SummaryView({
     <>
       <style>{`.aldis-summary-preview::backdrop { background: rgba(0, 0, 0, 0.55); }`}</style>
       <PageTitle />
-
-      {isDemo && (
-        <div className="alert alert-light border">
-          Sample data for UI preview.
-        </div>
-      )}
 
       <div className="row mb-3">
         <div className="col-12">
@@ -611,7 +671,11 @@ function SummaryView({
                     style={{ gap: "0.75rem" }}
                   >
                     <span className="card-title m-0">Audit Information</span>
-                    <span className="badge badge-success">Closed</span>
+                    <span
+                      className={`badge ${audit.status.trim().toLowerCase() === "closed" ? "badge-success" : "badge-secondary"}`}
+                    >
+                      {audit.displayStatus || audit.status}
+                    </span>
                   </span>
                   <i
                     className={`lnr lnr-chevron-down aldis-accordion-chevron ${isAuditInfoOpen ? "is-open" : ""}`}
@@ -638,9 +702,21 @@ function SummaryView({
                         {formatDate(audit.auditDate)}
                       </InfoField>
                     </div>
+                    <div className="col-md-6 mb-3">
+                      <InfoField label="ISO Standard">
+                        {audit.isoStandard}
+                      </InfoField>
+                    </div>
+                    <div className="col-md-6 mb-3">
+                      <InfoField label="Audit Time">
+                        {audit.auditTime.slice(0, 5) || "—"}
+                      </InfoField>
+                    </div>
                     <div className="col-md-6">
                       <InfoField label="Auditor">
-                        {audit.auditors.join(" & ") || "—"}
+                        {audit.auditors
+                          .map((person) => person.name)
+                          .join(" & ") || "—"}
                       </InfoField>
                     </div>
                     <div className="col-md-6">
@@ -667,7 +743,8 @@ function SummaryView({
             >
               <span className="card-title m-0">Checksheet Summary</span>
               <span className="badge badge-pill badge-primary">
-                {checks.length} {checks.length === 1 ? "Check" : "Checks"}
+                {audit.categoryCounts.total}{" "}
+                {audit.categoryCounts.total === 1 ? "Check" : "Checks"}
               </span>
             </div>
             <div className="card-body">
@@ -692,20 +769,35 @@ function SummaryView({
                     </span>
                   ),
                 )}
+                {unknownCount > 0 && (
+                  <span className="text-muted">
+                    Other / Uncategorized: <strong>{unknownCount}</strong>
+                  </span>
+                )}
               </div>
 
+              {checks.length === 0 && (
+                <div className="alert alert-info" role="status">
+                  Tidak ada checksheet pada summary audit ini.
+                </div>
+              )}
               <div className="aldis-checksheet-accordion">
                 {checks.map((check) => {
                   const isOpen = openCheckId === check.checkId;
                   const category = check.categoryKey
                     ? CATEGORY_CONFIG[check.categoryKey]
-                    : { label: "Uncategorized", badge: "badge-secondary" };
+                    : {
+                        label: check.category || "Uncategorized",
+                        badge: "badge-secondary",
+                      };
                   const needsImprovement = requiresImprovement(
                     check.categoryKey,
                   );
-                  const improvement = needsImprovement
-                    ? check.improvement
-                    : null;
+                  const improvement = check.improvement;
+                  const outcome = getCheckOutcome(check);
+                  const reviewResult = getReviewResult(
+                    improvement?.reviewDecision ?? null,
+                  );
                   const isOfi = check.categoryKey === "OFI";
                   const checkNumber = String(check.checkNumber).padStart(
                     2,
@@ -747,12 +839,8 @@ function SummaryView({
                               </span>
                             </span>
                             <span className="d-flex align-items-center">
-                              <span
-                                className={`badge mr-3 ${needsImprovement ? "badge-success" : "badge-light"}`}
-                              >
-                                {needsImprovement
-                                  ? "Improvement Approved"
-                                  : "No Improvement Required"}
+                              <span className={`badge mr-3 ${outcome.badge}`}>
+                                {outcome.label}
                               </span>
                               <i
                                 className={`lnr lnr-chevron-down aldis-accordion-chevron ${isOpen ? "is-open" : ""}`}
@@ -834,7 +922,7 @@ function SummaryView({
                             </div>
                           </div>
 
-                          {needsImprovement && improvement && (
+                          {improvement && (
                             <>
                               <h6 className="border-top pt-3 mb-3">
                                 Improvement Details
@@ -847,8 +935,10 @@ function SummaryView({
                                 </div>
                                 <div className="col-md-6 mb-3">
                                   <InfoField label="Review Result">
-                                    <span className="badge badge-success">
-                                      Approved
+                                    <span
+                                      className={`badge ${reviewResult.badge}`}
+                                    >
+                                      {reviewResult.label}
                                     </span>
                                   </InfoField>
                                 </div>
@@ -888,15 +978,19 @@ function SummaryView({
                 })}
               </div>
             </div>
-            <div className="card-footer">
-              <small className="text-success">
-                <i className="lnr-checkmark-circle mr-1" aria-hidden="true" />
-                {findingCount === 0
-                  ? "Audit closed. All checks are OK; no improvement is required."
-                  : findingCount === 1
-                    ? "Audit closed. The improvement has been approved."
-                    : `Audit closed. All ${findingCount} improvements have been approved.`}
+            <div
+              className="card-footer d-flex flex-wrap justify-content-between align-items-center"
+              style={{ gap: ".75rem" }}
+            >
+              <small className="text-muted">
+                {checks.length > 0 &&
+                checks.every((check) => check.categoryKey === "OK")
+                  ? "All checks are OK; no improvement is required."
+                  : `${findingCount} finding(s) require improvement based on their categories. Review results are shown as reported by the server.`}
               </small>
+              <Link href="/audit" className="btn btn-secondary">
+                Back to Audit
+              </Link>
             </div>
           </div>
         </div>
