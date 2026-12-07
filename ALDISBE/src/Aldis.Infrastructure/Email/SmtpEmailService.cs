@@ -8,9 +8,9 @@ public class SmtpOptions
 {
     public string Host { get; set; } = "smtp.gmail.com";
     public int Port { get; set; } = 587;
-    public string SenderEmail { get; set; } = "menjadikuat27810@gmail.com";
-    public string SenderName { get; set; } = "ALDIS Internal Audit";
-    public string AppPassword { get; set; } = "";
+    public string SenderEmail { get; set; } = "business.lastminutecode@gmail.com";
+    public string SenderName { get; set; } = "ALDIS Internal Audit System";
+    public string AppPassword { get; set; } = "fycg csjc xpnp wtje";
 }
 
 public class SmtpEmailService : IEmailService

@@ -1,7 +1,10 @@
 "use client";
 
+import UiStandards from "@/components/common/UiStandards";
+import { displayTableValue } from "@/lib/ui/presentation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import ModalPortal from "@/components/common/ModalPortal";
+
 import {
   getDepartmentsApi,
   createDepartmentApi,
@@ -10,7 +13,7 @@ import {
   DepartmentItem,
 } from "@/lib/api/departmentApi";
 import { getUsersApi, UserItem } from "@/lib/api/userApi";
-import Swal from "sweetalert2";
+import Swal from "@/lib/ui/alerts";
 
 type ModalMode = "add" | "edit" | null;
 
@@ -48,7 +51,7 @@ type DataTableWindow = Window & {
   $?: JQueryStatic;
 };
 
-export default function DepartmentClient() {
+function DepartmentClientContent() {
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
   const [users, setUsers] = useState<UserItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -80,7 +83,7 @@ export default function DepartmentClient() {
       setDepartments(deptData.filter((d) => d.isActive));
       setUsers(userData.filter((u) => u.isActive));
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Gagal memuat data.";
+      const msg = err instanceof Error ? err.message : "Unable to load data.";
       Swal.fire("Error", msg, "error");
     } finally {
       setLoading(false);
@@ -127,10 +130,13 @@ export default function DepartmentClient() {
 
         Swal.fire({
           icon: "success",
-          title: "Berhasil!",
-          text: `Department ${form.code} berhasil ditambahkan.`,
-          timer: 2000,
+          text: `Department ${form.code} was added successfully.`,
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
       } else if (modalMode === "edit" && editingId !== null) {
         await updateDepartmentApi(editingId, {
@@ -141,18 +147,22 @@ export default function DepartmentClient() {
 
         Swal.fire({
           icon: "success",
-          title: "Berhasil!",
-          text: "Data department berhasil diperbarui.",
-          timer: 2000,
+          text: "The department was updated successfully.",
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
       }
 
       closeModal();
       await loadData();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan.";
-      Swal.fire("Gagal", msg, "error");
+      const msg =
+        err instanceof Error ? err.message : "An unexpected error occurred.";
+      Swal.fire("Request Failed", msg, "error");
     } finally {
       setSubmitting(false);
     }
@@ -160,14 +170,12 @@ export default function DepartmentClient() {
 
   async function handleDelete(dept: DepartmentItem) {
     const confirm = await Swal.fire({
-      title: "Hapus Department?",
-      text: `Department "${dept.name}" (${dept.code}) akan dinonaktifkan.`,
+      title: "Deactivate Department?",
+      text: `Department "${dept.name}" (${dept.code}) will be deactivated.`,
       icon: "warning",
       showCancelButton: true,
-      confirmButtonColor: "#d33",
-      cancelButtonColor: "#3085d6",
-      confirmButtonText: "Ya, Hapus!",
-      cancelButtonText: "Batal",
+      confirmButtonText: "Deactivate",
+      cancelButtonText: "Cancel",
     });
 
     if (confirm.isConfirmed) {
@@ -175,14 +183,20 @@ export default function DepartmentClient() {
         await deleteDepartmentApi(dept.id);
         Swal.fire({
           icon: "success",
-          title: "Terhapus!",
-          text: "Department berhasil dinonaktifkan.",
-          timer: 2000,
+          text: "The department was deactivated successfully.",
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
         await loadData();
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Gagal menghapus department.";
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Unable to deactivate the department.";
         Swal.fire("Error", msg, "error");
       }
     }
@@ -256,12 +270,7 @@ export default function DepartmentClient() {
               <i className="pe-7s-network icon-gradient bg-malibu-beach" />
             </div>
 
-            <div>
-              Department Management
-              <div className="page-title-subheading">
-                Kelola data departemen dan kepala departemen
-              </div>
-            </div>
+            <div>Department Management</div>
           </div>
           <div className="page-title-actions">
             <button
@@ -295,7 +304,7 @@ export default function DepartmentClient() {
                   <div className="spinner-border text-primary" role="status">
                     <span className="sr-only">Loading...</span>
                   </div>
-                  <p className="mt-2 text-muted">Memuat data department...</p>
+                  <p className="mt-2 text-muted">Loading departments...</p>
                 </div>
               ) : (
                 <div className="table-responsive">
@@ -312,17 +321,21 @@ export default function DepartmentClient() {
                         <th>Name</th>
                         <th>Dept. Head</th>
                         <th>Dept. Head Email</th>
-                        <th className="text-center" style={{ width: 100 }}>Action</th>
+                        <th className="text-center" style={{ width: 100 }}>
+                          Action
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
                       {departments.map((dept, index) => (
                         <tr key={dept.id}>
-                          <td>{index + 1}</td>
-                          <td><strong>{dept.code}</strong></td>
-                          <td>{dept.name}</td>
-                          <td>{dept.headUserName || "-"}</td>
-                          <td>{dept.headUserEmail || "-"}</td>
+                          <td>{displayTableValue(index + 1)}</td>
+                          <td>{displayTableValue(dept.code)}</td>
+                          <td>{displayTableValue(dept.name)}</td>
+                          <td>{displayTableValue(dept.headUserName || "-")}</td>
+                          <td>
+                            {displayTableValue(dept.headUserEmail || "-")}
+                          </td>
                           <td className="text-center">
                             <div className="d-flex justify-content-center align-items-center">
                               <button
@@ -369,7 +382,7 @@ export default function DepartmentClient() {
               <form className="modal-content" onSubmit={handleSubmit}>
                 <div className="modal-header">
                   <h5 className="modal-title font-weight-bold">
-                    {modalMode === "add" ? "Tambah Department Baru" : "Edit Department"}
+                    {modalMode === "add" ? "Add Department" : "Edit Department"}
                   </h5>
 
                   <button
@@ -386,13 +399,15 @@ export default function DepartmentClient() {
                   <div className="form-row">
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="code" className="font-weight-semibold">Department Code <span className="text-danger">*</span></label>
+                        <label htmlFor="code" className="font-weight-semibold">
+                          Department Code <span className="text-danger">*</span>
+                        </label>
                         <input
                           id="code"
                           name="code"
                           type="text"
                           className="form-control"
-                          placeholder="Contoh: TSUP, QA, HRD"
+                          placeholder="Example: TSUP, QA, HRD"
                           value={form.code}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -407,13 +422,15 @@ export default function DepartmentClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="name" className="font-weight-semibold">Department Name <span className="text-danger">*</span></label>
+                        <label htmlFor="name" className="font-weight-semibold">
+                          Department Name <span className="text-danger">*</span>
+                        </label>
                         <input
                           id="name"
                           name="name"
                           type="text"
                           className="form-control"
-                          placeholder="Contoh: Plant Technical Support"
+                          placeholder="Example: Plant Technical Support"
                           value={form.name}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -428,11 +445,19 @@ export default function DepartmentClient() {
 
                     <div className="col-md-12">
                       <div className="position-relative form-group">
-                        <label htmlFor="headUserId" className="font-weight-semibold">Department Head</label>
+                        <label
+                          htmlFor="headUserId"
+                          className="font-weight-semibold"
+                        >
+                          Department Head
+                        </label>
                         <select
                           id="headUserId"
                           name="headUserId"
-                          className="form-control"
+                          className="form-control aldis-select2"
+                          data-placeholder="Select Department Head (Optional)"
+                          data-allow-clear="false"
+                          data-hide-search="false"
                           value={form.headUserId}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -441,10 +466,12 @@ export default function DepartmentClient() {
                             }))
                           }
                         >
-                          <option value="">-- Pilih Kepala Departemen (Opsional) --</option>
+                          <option value="">
+                            Select Department Head (Optional)
+                          </option>
                           {users.map((u) => (
                             <option key={u.id} value={u.id}>
-                              {u.fullname} ({u.employeeId}) - {u.email}
+                              {u.fullname} - {u.jobTitle?.trim() || "-"}
                             </option>
                           ))}
                         </select>
@@ -460,7 +487,7 @@ export default function DepartmentClient() {
                     onClick={closeModal}
                     disabled={submitting}
                   >
-                    Batal
+                    Cancel
                   </button>
 
                   <button
@@ -470,11 +497,17 @@ export default function DepartmentClient() {
                   >
                     {submitting ? (
                       <>
-                        <span className="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>
-                        Menyimpan...
+                        <span
+                          className="spinner-border spinner-border-sm mr-1"
+                          role="status"
+                          aria-hidden="true"
+                        ></span>
+                        Saving...
                       </>
+                    ) : modalMode === "add" ? (
+                      "Save Department"
                     ) : (
-                      modalMode === "add" ? "Simpan Department" : "Perbarui Department"
+                      "Update Department"
                     )}
                   </button>
                 </div>
@@ -488,6 +521,15 @@ export default function DepartmentClient() {
           />
         </ModalPortal>
       )}
+    </>
+  );
+}
+
+export default function DepartmentClient() {
+  return (
+    <>
+      <UiStandards />
+      <DepartmentClientContent />
     </>
   );
 }
