@@ -1,5 +1,7 @@
 "use client";
 
+import UiStandards from "@/components/common/UiStandards";
+import { displayTableValue } from "@/lib/ui/presentation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import ModalPortal from "@/components/common/ModalPortal";
 import {
@@ -11,7 +13,7 @@ import {
   IsoStandardItem,
   IsoCategoryItem,
 } from "@/lib/api";
-import Swal from "sweetalert2";
+import Swal from "@/lib/ui/alerts";
 
 type ModalMode = "add" | "edit" | null;
 
@@ -69,7 +71,7 @@ function formatDisplayDate(dateStr: string | null) {
   }
 }
 
-export default function StandardClient() {
+function StandardClientContent() {
   const [standards, setStandards] = useState<IsoStandardItem[]>([]);
   const [categories, setCategories] = useState<IsoCategoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -101,7 +103,8 @@ export default function StandardClient() {
       setStandards(stdData.filter((s) => s.isActive));
       setCategories(catData.filter((c) => c.isActive));
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Gagal memuat standar ISO.";
+      const msg =
+        err instanceof Error ? err.message : "Unable to load ISO standards.";
       Swal.fire("Error", msg, "error");
     } finally {
       setLoading(false);
@@ -152,10 +155,13 @@ export default function StandardClient() {
 
         Swal.fire({
           icon: "success",
-          title: "Berhasil!",
-          text: `Standar "${form.code}" berhasil ditambahkan.`,
-          timer: 2000,
+          text: `Standard "${form.code}" was added successfully.`,
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
       } else if (modalMode === "edit" && editingId !== null) {
         await updateIsoStandardApi(editingId, {
@@ -168,18 +174,22 @@ export default function StandardClient() {
 
         Swal.fire({
           icon: "success",
-          title: "Berhasil!",
-          text: "Standar ISO berhasil diperbarui.",
-          timer: 2000,
+          text: "The ISO standard was updated successfully.",
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
       }
 
       closeModal();
       await loadData();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan.";
-      Swal.fire("Gagal", msg, "error");
+      const msg =
+        err instanceof Error ? err.message : "An unexpected error occurred.";
+      Swal.fire("Request Failed", msg, "error");
     } finally {
       setSubmitting(false);
     }
@@ -187,14 +197,12 @@ export default function StandardClient() {
 
   async function handleDelete(std: IsoStandardItem) {
     const confirm = await Swal.fire({
-      title: "Hapus Standar ISO?",
-      text: `Standar "${std.code} - ${std.title}" akan dinonaktifkan.`,
+      title: "Deactivate ISO Standard?",
+      text: `Standard "${std.code} - ${std.title}" will be deactivated.`,
       icon: "warning",
       showCancelButton: true,
-      confirmButtonColor: "#d33",
-      cancelButtonColor: "#3085d6",
-      confirmButtonText: "Ya, Hapus!",
-      cancelButtonText: "Batal",
+      confirmButtonText: "Deactivate",
+      cancelButtonText: "Cancel",
     });
 
     if (confirm.isConfirmed) {
@@ -202,14 +210,20 @@ export default function StandardClient() {
         await deleteIsoStandardApi(std.id);
         Swal.fire({
           icon: "success",
-          title: "Terhapus!",
-          text: "Standar ISO berhasil dinonaktifkan.",
-          timer: 2000,
+          text: "The ISO standard was deactivated successfully.",
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
         await loadData();
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Gagal menghapus standar ISO.";
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Unable to deactivate the ISO standard.";
         Swal.fire("Error", msg, "error");
       }
     }
@@ -283,12 +297,7 @@ export default function StandardClient() {
               <i className="pe-7s-file icon-gradient bg-malibu-beach" />
             </div>
 
-            <div>
-              ISO Standard Management
-              <div className="page-title-subheading">
-                Kelola data standar, versi, dan tanggal efektif ISO
-              </div>
-            </div>
+            <div>ISO Standard Management</div>
           </div>
           <div className="page-title-actions">
             <button
@@ -322,7 +331,7 @@ export default function StandardClient() {
                   <div className="spinner-border text-primary" role="status">
                     <span className="sr-only">Loading...</span>
                   </div>
-                  <p className="mt-2 text-muted">Memuat data standar ISO...</p>
+                  <p className="mt-2 text-muted">Loading ISO standards...</p>
                 </div>
               ) : (
                 <div className="table-responsive">
@@ -340,22 +349,24 @@ export default function StandardClient() {
                         <th>Title</th>
                         <th>Category</th>
                         <th style={{ width: 150 }}>Effective Date</th>
-                        <th className="text-center" style={{ width: 100 }}>Action</th>
+                        <th className="text-center" style={{ width: 100 }}>
+                          Action
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
                       {standards.map((std, index) => (
                         <tr key={std.id}>
-                          <td>{index + 1}</td>
-                          <td><strong>{std.code}</strong></td>
-                          <td>{std.version || "-"}</td>
-                          <td>{std.title}</td>
+                          <td>{displayTableValue(index + 1)}</td>
+                          <td>{displayTableValue(std.code)}</td>
+                          <td>{displayTableValue(std.version || "-")}</td>
+                          <td>{displayTableValue(std.title)}</td>
+                          <td>{displayTableValue(std.categoryName)}</td>
                           <td>
-                            <span className="badge badge-secondary">
-                              {std.categoryName || "General"}
-                            </span>
+                            {displayTableValue(
+                              formatDisplayDate(std.effectiveDate),
+                            )}
                           </td>
-                          <td>{formatDisplayDate(std.effectiveDate)}</td>
                           <td className="text-center">
                             <div className="d-flex justify-content-center align-items-center">
                               <button
@@ -402,7 +413,9 @@ export default function StandardClient() {
               <form className="modal-content" onSubmit={handleSubmit}>
                 <div className="modal-header">
                   <h5 className="modal-title font-weight-bold">
-                    {modalMode === "add" ? "Tambah Standar ISO" : "Edit Standar ISO"}
+                    {modalMode === "add"
+                      ? "Add ISO Standard"
+                      : "Edit ISO Standard"}
                   </h5>
 
                   <button
@@ -419,13 +432,15 @@ export default function StandardClient() {
                   <div className="form-row">
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="code" className="font-weight-semibold">Standard Code <span className="text-danger">*</span></label>
+                        <label htmlFor="code" className="font-weight-semibold">
+                          Standard Code <span className="text-danger">*</span>
+                        </label>
                         <input
                           id="code"
                           name="code"
                           type="text"
                           className="form-control"
-                          placeholder="Contoh: ISO 9001, ISO 14001, ISO 45001"
+                          placeholder="Example: ISO 9001, ISO 14001, ISO 45001"
                           value={form.code}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -440,13 +455,18 @@ export default function StandardClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="version" className="font-weight-semibold">Standard Version</label>
+                        <label
+                          htmlFor="version"
+                          className="font-weight-semibold"
+                        >
+                          Standard Version
+                        </label>
                         <input
                           id="version"
                           name="version"
                           type="text"
                           className="form-control"
-                          placeholder="Contoh: 2015, 2018"
+                          placeholder="Example: 2015, 2018"
                           value={form.version}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -460,13 +480,15 @@ export default function StandardClient() {
 
                     <div className="col-md-12">
                       <div className="position-relative form-group">
-                        <label htmlFor="title" className="font-weight-semibold">Standard Title <span className="text-danger">*</span></label>
+                        <label htmlFor="title" className="font-weight-semibold">
+                          Standard Title <span className="text-danger">*</span>
+                        </label>
                         <input
                           id="title"
                           name="title"
                           type="text"
                           className="form-control"
-                          placeholder="Contoh: Quality Management Systems - Requirements"
+                          placeholder="Example: Quality Management Systems - Requirements"
                           value={form.title}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -481,11 +503,19 @@ export default function StandardClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="category" className="font-weight-semibold">Category</label>
+                        <label
+                          htmlFor="category"
+                          className="font-weight-semibold"
+                        >
+                          Category
+                        </label>
                         <select
+                          data-placeholder="Select Category"
+                          data-hide-search="false"
+                          data-allow-clear="false"
                           id="category"
                           name="category"
-                          className="form-control"
+                          className="form-control aldis-select2"
                           value={form.categoryId}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -494,7 +524,7 @@ export default function StandardClient() {
                             }))
                           }
                         >
-                          <option value="">-- Pilih Kategori --</option>
+                          <option value="">Select Category</option>
                           {categories.map((cat) => (
                             <option key={cat.id} value={cat.id}>
                               {cat.name}
@@ -506,7 +536,12 @@ export default function StandardClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="effectiveDate" className="font-weight-semibold">Effective Date</label>
+                        <label
+                          htmlFor="effectiveDate"
+                          className="font-weight-semibold"
+                        >
+                          Effective Date
+                        </label>
                         <input
                           id="effectiveDate"
                           name="effectiveDate"
@@ -532,7 +567,7 @@ export default function StandardClient() {
                     onClick={closeModal}
                     disabled={submitting}
                   >
-                    Batal
+                    Cancel
                   </button>
 
                   <button
@@ -542,11 +577,17 @@ export default function StandardClient() {
                   >
                     {submitting ? (
                       <>
-                        <span className="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>
-                        Menyimpan...
+                        <span
+                          className="spinner-border spinner-border-sm mr-1"
+                          role="status"
+                          aria-hidden="true"
+                        ></span>
+                        Saving...
                       </>
+                    ) : modalMode === "add" ? (
+                      "Save Standard"
                     ) : (
-                      modalMode === "add" ? "Simpan Standar" : "Perbarui Standar"
+                      "Update Standard"
                     )}
                   </button>
                 </div>
@@ -560,6 +601,15 @@ export default function StandardClient() {
           />
         </ModalPortal>
       )}
+    </>
+  );
+}
+
+export default function StandardClient() {
+  return (
+    <>
+      <UiStandards />
+      <StandardClientContent />
     </>
   );
 }

@@ -1,7 +1,10 @@
 "use client";
 
+import UiStandards from "@/components/common/UiStandards";
+import { displayTableValue, statusBadgeClass } from "@/lib/ui/presentation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import ModalPortal from "@/components/common/ModalPortal";
+
 import {
   getUsersApi,
   createUserApi,
@@ -9,11 +12,8 @@ import {
   deleteUserApi,
   UserItem,
 } from "@/lib/api/userApi";
-import {
-  getDepartmentsApi,
-  DepartmentItem,
-} from "@/lib/api/departmentApi";
-import Swal from "sweetalert2";
+import { getDepartmentsApi, DepartmentItem } from "@/lib/api/departmentApi";
+import Swal from "@/lib/ui/alerts";
 
 type ModalMode = "add" | "edit" | null;
 
@@ -36,7 +36,7 @@ const emptyForm: UserForm = {
   departmentId: "",
   jobLevel: "",
   jobTitle: "",
-  role: "user",
+  role: "User",
 };
 
 type DataTableInstance = {
@@ -61,7 +61,35 @@ type DataTableWindow = Window & {
   $?: JQueryStatic;
 };
 
-export default function UserClient() {
+function getUserFormError(form: UserForm): string | null {
+  const fields: [keyof UserForm, string][] = [
+    ["employeeId", "Employee ID"],
+    ["fullname", "Full Name"],
+    ["nickname", "Nickname"],
+    ["email", "Email"],
+    ["departmentId", "Department"],
+    ["jobLevel", "Job Level"],
+    ["jobTitle", "Job Title"],
+    ["role", "Role"],
+  ];
+  for (const [key, label] of fields) {
+    if (!form[key].trim()) return `${label} is required.`;
+  }
+  if (!/^[^\s@]+@[^\s@]+$/.test(form.email.trim())) {
+    return "Enter a valid email address.";
+  }
+  if (
+    !Number.isInteger(Number(form.departmentId)) ||
+    Number(form.departmentId) <= 0
+  )
+    return "Select a valid department.";
+  if (!["Administrator", "User"].includes(form.role)) {
+    return "Select a valid role.";
+  }
+  return null;
+}
+
+function UserClientContent() {
   const [users, setUsers] = useState<UserItem[]>([]);
   const [departments, setDepartments] = useState<DepartmentItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
@@ -93,7 +121,7 @@ export default function UserClient() {
       setUsers(userData.filter((u) => u.isActive));
       setDepartments(deptData.filter((d) => d.isActive));
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Gagal memuat data.";
+      const msg = err instanceof Error ? err.message : "Unable to load data.";
       Swal.fire("Error", msg, "error");
     } finally {
       setLoading(false);
@@ -120,7 +148,10 @@ export default function UserClient() {
       departmentId: user.departmentId ? user.departmentId.toString() : "",
       jobLevel: user.jobLevel || "",
       jobTitle: user.jobTitle || "",
-      role: user.role || "user",
+      role:
+        user.role?.trim().toLowerCase() === "administrator"
+          ? "Administrator"
+          : "User",
     });
     setModalMode("edit");
   }
@@ -133,6 +164,15 @@ export default function UserClient() {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const validationError = getUserFormError(form);
+    if (validationError) {
+      await Swal.fire({
+        icon: "warning",
+        title: "Check Required Fields",
+        text: validationError,
+      });
+      return;
+    }
 
     try {
       setSubmitting(true);
@@ -150,10 +190,13 @@ export default function UserClient() {
 
         Swal.fire({
           icon: "success",
-          title: "Berhasil!",
-          text: `User ${form.fullname} berhasil dibuat. Email berisi password default (ALDIS#${form.employeeId}) telah dikirim.`,
-          timer: 3000,
+          text: `User ${form.fullname} was created successfully. An email containing the default password (ALDIS#${form.employeeId}) has been sent.`,
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
       } else if (modalMode === "edit" && editingId !== null) {
         await updateUserApi(editingId, {
@@ -169,18 +212,22 @@ export default function UserClient() {
 
         Swal.fire({
           icon: "success",
-          title: "Berhasil!",
-          text: "Data user berhasil diperbarui.",
-          timer: 2000,
+          text: "The user was updated successfully.",
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
       }
 
       closeModal();
       await loadData();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan.";
-      Swal.fire("Gagal", msg, "error");
+      const msg =
+        err instanceof Error ? err.message : "An unexpected error occurred.";
+      Swal.fire("Request Failed", msg, "error");
     } finally {
       setSubmitting(false);
     }
@@ -188,14 +235,12 @@ export default function UserClient() {
 
   async function handleDelete(user: UserItem) {
     const confirm = await Swal.fire({
-      title: "Hapus User?",
-      text: `User "${user.fullname}" (${user.employeeId}) akan dinonaktifkan.`,
+      title: "Deactivate User?",
+      text: `User "${user.fullname}" (${user.employeeId}) will be deactivated.`,
       icon: "warning",
       showCancelButton: true,
-      confirmButtonColor: "#d33",
-      cancelButtonColor: "#3085d6",
-      confirmButtonText: "Ya, Hapus!",
-      cancelButtonText: "Batal",
+      confirmButtonText: "Deactivate",
+      cancelButtonText: "Cancel",
     });
 
     if (confirm.isConfirmed) {
@@ -203,14 +248,18 @@ export default function UserClient() {
         await deleteUserApi(user.id);
         Swal.fire({
           icon: "success",
-          title: "Terhapus!",
-          text: "User berhasil dinonaktifkan.",
-          timer: 2000,
+          text: "The user was deactivated successfully.",
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
         await loadData();
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Gagal menghapus user.";
+        const msg =
+          err instanceof Error ? err.message : "Unable to deactivate the user.";
         Swal.fire("Error", msg, "error");
       }
     }
@@ -284,12 +333,7 @@ export default function UserClient() {
               <i className="pe-7s-users icon-gradient bg-malibu-beach" />
             </div>
 
-            <div>
-              User Management
-              <div className="page-title-subheading">
-                Kelola data pengguna, peran, dan akses sistem
-              </div>
-            </div>
+            <div>User Management</div>
           </div>
           <div className="page-title-actions">
             <button
@@ -323,7 +367,7 @@ export default function UserClient() {
                   <div className="spinner-border text-primary" role="status">
                     <span className="sr-only">Loading...</span>
                   </div>
-                  <p className="mt-2 text-muted">Memuat data user...</p>
+                  <p className="mt-2 text-muted">Loading users...</p>
                 </div>
               ) : (
                 <div className="table-responsive">
@@ -344,29 +388,29 @@ export default function UserClient() {
                         <th>Job Level</th>
                         <th>Job Title</th>
                         <th>Role</th>
-                        <th className="text-center" style={{ width: 100 }}>Action</th>
+                        <th className="text-center" style={{ width: 100 }}>
+                          Action
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
                       {users.map((user, index) => (
                         <tr key={user.id}>
-                          <td>{index + 1}</td>
-                          <td><strong>{user.employeeId}</strong></td>
-                          <td>{user.fullname}</td>
-                          <td>{user.nickname || "-"}</td>
-                          <td>{user.email}</td>
-                          <td>{user.departmentName || "-"}</td>
-                          <td>{user.jobLevel || "-"}</td>
-                          <td>{user.jobTitle || "-"}</td>
+                          <td>{displayTableValue(index + 1)}</td>
+                          <td>{displayTableValue(user.employeeId)}</td>
+                          <td>{displayTableValue(user.fullname)}</td>
+                          <td>{displayTableValue(user.nickname || "-")}</td>
+                          <td>{displayTableValue(user.email)}</td>
+                          <td>
+                            {displayTableValue(user.departmentName || "-")}
+                          </td>
+                          <td>{displayTableValue(user.jobLevel || "-")}</td>
+                          <td>{displayTableValue(user.jobTitle || "-")}</td>
                           <td>
                             <span
-                              className={`badge badge-${
-                                user.role?.toLowerCase() === "administrator"
-                                  ? "danger"
-                                  : "info"
-                              }`}
+                              className={`badge ${statusBadgeClass(user.role)}`}
                             >
-                              {user.role || "User"}
+                              {displayTableValue(user.role)}
                             </span>
                           </td>
                           <td className="text-center">
@@ -412,10 +456,14 @@ export default function UserClient() {
               className="modal-dialog aldis-modal-dialog aldis-modal-lg"
               role="document"
             >
-              <form className="modal-content" onSubmit={handleSubmit}>
+              <form
+                className="modal-content"
+                onSubmit={handleSubmit}
+                noValidate
+              >
                 <div className="modal-header">
                   <h5 className="modal-title font-weight-bold">
-                    {modalMode === "add" ? "Tambah User Baru" : "Edit User"}
+                    {modalMode === "add" ? "Add User" : "Edit User"}
                   </h5>
 
                   <button
@@ -432,13 +480,19 @@ export default function UserClient() {
                   <div className="form-row">
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="employeeId" className="font-weight-semibold">Employee ID / NIK <span className="text-danger">*</span></label>
+                        <label
+                          htmlFor="employeeId"
+                          className="font-weight-semibold"
+                        >
+                          Employee ID / NIK{" "}
+                          <span className="text-danger">*</span>
+                        </label>
                         <input
                           id="employeeId"
                           name="employeeId"
                           type="text"
                           className="form-control"
-                          placeholder="Contoh: 251001740"
+                          placeholder="Example: 251001740"
                           value={form.employeeId}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -453,13 +507,18 @@ export default function UserClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="fullname" className="font-weight-semibold">Fullname <span className="text-danger">*</span></label>
+                        <label
+                          htmlFor="fullname"
+                          className="font-weight-semibold"
+                        >
+                          Fullname <span className="text-danger">*</span>
+                        </label>
                         <input
                           id="fullname"
                           name="fullname"
                           type="text"
                           className="form-control"
-                          placeholder="Nama Lengkap..."
+                          placeholder="Enter full name..."
                           value={form.fullname}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -474,13 +533,20 @@ export default function UserClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="nickname" className="font-weight-semibold">Nickname</label>
+                        <label
+                          htmlFor="nickname"
+                          className="font-weight-semibold"
+                        >
+                          Nickname
+                          <span className="text-danger">*</span>
+                        </label>
                         <input
+                          required
                           id="nickname"
                           name="nickname"
                           type="text"
                           className="form-control"
-                          placeholder="Nama Panggilan..."
+                          placeholder="Enter nickname..."
                           value={form.nickname}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -494,13 +560,15 @@ export default function UserClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="email" className="font-weight-semibold">Email <span className="text-danger">*</span></label>
+                        <label htmlFor="email" className="font-weight-semibold">
+                          Email <span className="text-danger">*</span>
+                        </label>
                         <input
                           id="email"
                           name="email"
                           type="email"
                           className="form-control"
-                          placeholder="email@perusahaan.com"
+                          placeholder="email@company.com"
                           value={form.email}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -515,11 +583,21 @@ export default function UserClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="department" className="font-weight-semibold">Department</label>
+                        <label
+                          htmlFor="department"
+                          className="font-weight-semibold"
+                        >
+                          Department
+                          <span className="text-danger">*</span>
+                        </label>
                         <select
+                          required
                           id="department"
                           name="department"
-                          className="form-control"
+                          className="form-control aldis-select2"
+                          data-placeholder="Select Department"
+                          data-allow-clear="false"
+                          data-hide-search="false"
                           value={form.departmentId}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -528,7 +606,7 @@ export default function UserClient() {
                             }))
                           }
                         >
-                          <option value="">-- Pilih Department --</option>
+                          <option value="">Select Department</option>
                           {departments.map((dept) => (
                             <option key={dept.id} value={dept.id}>
                               {dept.code} - {dept.name}
@@ -540,13 +618,20 @@ export default function UserClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="jobLevel" className="font-weight-semibold">Job Level</label>
+                        <label
+                          htmlFor="jobLevel"
+                          className="font-weight-semibold"
+                        >
+                          Job Level
+                          <span className="text-danger">*</span>
+                        </label>
                         <input
+                          required
                           id="jobLevel"
                           name="jobLevel"
                           type="text"
                           className="form-control"
-                          placeholder="Contoh: Staff, Supervisor, Manager..."
+                          placeholder="Example: Staff, Supervisor, Manager"
                           value={form.jobLevel}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -560,13 +645,20 @@ export default function UserClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="jobTitle" className="font-weight-semibold">Job Title</label>
+                        <label
+                          htmlFor="jobTitle"
+                          className="font-weight-semibold"
+                        >
+                          Job Title
+                          <span className="text-danger">*</span>
+                        </label>
                         <input
+                          required
                           id="jobTitle"
                           name="jobTitle"
                           type="text"
                           className="form-control"
-                          placeholder="Contoh: Internal Auditor, Dev..."
+                          placeholder="Example: Internal Auditor, Developer"
                           value={form.jobTitle}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -580,11 +672,16 @@ export default function UserClient() {
 
                     <div className="col-md-6">
                       <div className="position-relative form-group">
-                        <label htmlFor="role" className="font-weight-semibold">Role <span className="text-danger">*</span></label>
+                        <label htmlFor="role" className="font-weight-semibold">
+                          Role <span className="text-danger">*</span>
+                        </label>
                         <select
+                          data-placeholder="Select Role"
+                          data-hide-search="true"
+                          data-allow-clear="false"
                           id="role"
                           name="role"
-                          className="form-control"
+                          className="form-control aldis-select2"
                           value={form.role}
                           onChange={(event) =>
                             setForm((prev) => ({
@@ -595,8 +692,6 @@ export default function UserClient() {
                           required
                         >
                           <option value="Administrator">Administrator</option>
-                          <option value="Auditor">Auditor</option>
-                          <option value="Auditee">Auditee</option>
                           <option value="User">User</option>
                         </select>
                       </div>
@@ -606,7 +701,9 @@ export default function UserClient() {
                   {modalMode === "add" && (
                     <div className="alert alert-info py-2 small mb-0 mt-2">
                       <i className="pe-7s-info mr-1 font-weight-bold"></i>
-                      Password default sistem akan otomatis dibuat dengan format: <strong>ALDIS#&lt;EmployeeID&gt;</strong> dan langsung dikirimkan ke email user.
+                      The default password is generated automatically using the
+                      format: <strong>ALDIS#&lt;EmployeeID&gt;</strong> and sent
+                      directly to the user&apos;s email.
                     </div>
                   )}
                 </div>
@@ -618,7 +715,7 @@ export default function UserClient() {
                     onClick={closeModal}
                     disabled={submitting}
                   >
-                    Batal
+                    Cancel
                   </button>
 
                   <button
@@ -628,11 +725,17 @@ export default function UserClient() {
                   >
                     {submitting ? (
                       <>
-                        <span className="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>
-                        Menyimpan...
+                        <span
+                          className="spinner-border spinner-border-sm mr-1"
+                          role="status"
+                          aria-hidden="true"
+                        ></span>
+                        Saving...
                       </>
+                    ) : modalMode === "add" ? (
+                      "Save User"
                     ) : (
-                      modalMode === "add" ? "Simpan User" : "Perbarui User"
+                      "Update User"
                     )}
                   </button>
                 </div>
@@ -646,6 +749,15 @@ export default function UserClient() {
           />
         </ModalPortal>
       )}
+    </>
+  );
+}
+
+export default function UserClient() {
+  return (
+    <>
+      <UiStandards />
+      <UserClientContent />
     </>
   );
 }

@@ -98,9 +98,9 @@ try
     {
         Host = builder.Configuration["Smtp:Host"] ?? "smtp.gmail.com",
         Port = int.TryParse(builder.Configuration["Smtp:Port"], out var port) ? port : 587,
-        SenderEmail = builder.Configuration["Smtp:SenderEmail"] ?? "menjadikuat27810@gmail.com",
-        SenderName = builder.Configuration["Smtp:SenderName"] ?? "ALDIS Internal Audit",
-        AppPassword = builder.Configuration["Smtp:AppPassword"] ?? ""
+        SenderEmail = builder.Configuration["Smtp:SenderEmail"] ?? "business.lastminutecode@gmail.com",
+        SenderName = builder.Configuration["Smtp:SenderName"] ?? "ALDIS Internal Audit System",
+        AppPassword = builder.Configuration["Smtp:AppPassword"] ?? "fycg csjc xpnp wtje"
     };
 
     builder.Services.AddInfrastructure(

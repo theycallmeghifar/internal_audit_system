@@ -1,5 +1,7 @@
 "use client";
 
+import UiStandards from "@/components/common/UiStandards";
+import { displayTableValue } from "@/lib/ui/presentation";
 import ModalPortal from "@/components/common/ModalPortal";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -12,7 +14,7 @@ import {
   type ChangeEvent,
   type FormEvent,
 } from "react";
-import Swal from "sweetalert2";
+import Swal from "@/lib/ui/alerts";
 import {
   createAuditApi,
   getAuditByIdApi,
@@ -56,15 +58,15 @@ class AuditFormValidationError extends Error {}
 
 function requireId(value: string, label: string): number {
   if (!/^[1-9]\d*$/.test(value) || Number(value) > 2147483647)
-    throw new AuditFormValidationError(`${label} tidak valid.`);
+    throw new AuditFormValidationError(`${label} is invalid.`);
   return Number(value);
 }
 
 function parseAuditId(values: string[]): number | null {
   if (values.length === 0) return null;
   if (values.length !== 1)
-    throw new AuditFormValidationError("ID audit tidak valid.");
-  return requireId(values[0], "ID audit");
+    throw new AuditFormValidationError("The audit ID is invalid.");
+  return requireId(values[0], "Audit ID");
 }
 
 function isValidDate(value: string): boolean {
@@ -84,17 +86,14 @@ function buildAuditRequest(
   isDraft: boolean,
 ): CreateAuditData {
   const title = form.title.trim();
-  if (!title) throw new AuditFormValidationError("Judul audit wajib diisi.");
-  const isoStandardId = requireId(form.isoStandardId, "Standar ISO");
+  if (!title)
+    throw new AuditFormValidationError("The audit title is required.");
+  const isoStandardId = requireId(form.isoStandardId, "ISO Standard");
   const departmentId = requireId(form.departmentId, "Department");
   if (!isValidDate(form.auditDate))
-    throw new AuditFormValidationError(
-      "Tanggal audit wajib diisi dengan tanggal yang valid.",
-    );
+    throw new AuditFormValidationError("Enter a valid audit date.");
   if (!/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/.test(form.auditTime))
-    throw new AuditFormValidationError(
-      "Waktu audit wajib diisi dengan waktu yang valid.",
-    );
+    throw new AuditFormValidationError("Enter a valid audit time.");
 
   const auditorIds = Array.from(
     new Set(auditors.map((id) => requireId(id, "Auditor"))),
@@ -104,21 +103,21 @@ function buildAuditRequest(
   );
   if (auditorIds.some((id) => auditeeIds.includes(id)))
     throw new AuditFormValidationError(
-      "Orang yang sama tidak dapat dipilih sebagai auditor dan auditee.",
+      "The same person cannot be assigned as both auditor and auditee.",
     );
   if (!isDraft && (!auditorIds.length || !auditeeIds.length))
     throw new AuditFormValidationError(
-      "Pilih minimal satu auditor dan satu auditee sebelum menyimpan audit.",
+      "Select at least one auditor and one auditee before saving the audit.",
     );
   if (!isDraft && !questions.length)
     throw new AuditFormValidationError(
-      "Tambahkan minimal satu pertanyaan sebelum menyimpan audit.",
+      "Add at least one question before saving the audit.",
     );
   if (
     questions.some((item) => !item.standard_ref.trim() || !item.question.trim())
   )
     throw new AuditFormValidationError(
-      "Referensi standar dan pertanyaan tidak boleh kosong.",
+      "Standard references and questions are required.",
     );
 
   return {
@@ -143,10 +142,10 @@ function getEditRestriction(audit: AuditDetail): string | null {
     audit.isStarted ||
     !["draft", "not yet started"].includes(audit.status.trim().toLowerCase())
   )
-    return "Audit yang sudah dimulai atau selesai tidak dapat diedit.";
+    return "An audit that has started or finished cannot be edited.";
   return audit.permissions.canEdit
     ? null
-    : "Anda tidak memiliki izin untuk mengedit audit ini.";
+    : "You do not have permission to edit this audit.";
 }
 
 function getInitialValues(audit: AuditDetail): AuditFormValues {
@@ -224,7 +223,7 @@ function PageTitle({ title }: { title: string }) {
   );
 }
 
-export default function CreateAuditClient() {
+function CreateAuditClientContent() {
   const searchParams = useSearchParams();
   let auditId: number | null;
   try {
@@ -234,7 +233,7 @@ export default function CreateAuditClient() {
       <>
         <PageTitle title="Audit" />
         <div className="alert alert-danger" role="alert">
-          {error instanceof Error ? error.message : "ID audit tidak valid."}
+          {error instanceof Error ? error.message : "The audit ID is invalid."}
         </div>
         <Link href="/audit" className="btn btn-secondary">
           Back to Audit
@@ -396,7 +395,9 @@ function AuditForm({ auditId }: { auditId: number | null }) {
       } catch (error) {
         if (active)
           setLoadError(
-            error instanceof Error ? error.message : "Gagal memuat form audit.",
+            error instanceof Error
+              ? error.message
+              : "Unable to load the audit form.",
           );
       } finally {
         if (active) setIsLoading(false);
@@ -518,11 +519,11 @@ function AuditForm({ auditId }: { auditId: number | null }) {
     if (isDirty && !savedRef.current) {
       const confirmation = await Swal.fire({
         icon: "warning",
-        title: "Tinggalkan form?",
-        text: "Perubahan yang belum disimpan akan hilang.",
+        title: "Leave This Form?",
+        text: "Unsaved changes will be lost.",
         showCancelButton: true,
-        confirmButtonText: "Tinggalkan",
-        cancelButtonText: "Lanjut Mengisi",
+        confirmButtonText: "Leave Page",
+        cancelButtonText: "Continue Editing",
       });
       if (!confirmation.isConfirmed || !mountedRef.current) return;
     }
@@ -540,7 +541,7 @@ function AuditForm({ auditId }: { auditId: number | null }) {
         questionDraft.trim()
       )
         throw new AuditFormValidationError(
-          "Simpan pertanyaan melalui Add Question atau Update Question terlebih dahulu.",
+          "Save the question using Add Question or Update Question first.",
         );
       const payload = buildAuditRequest(
         form,
@@ -556,13 +557,15 @@ function AuditForm({ auditId }: { auditId: number | null }) {
       setIsSaved(true);
       await Swal.fire({
         icon: "success",
-        title: "Berhasil",
         text: isDraft
-          ? "Draft audit berhasil disimpan."
-          : "Audit berhasil disimpan.",
+          ? "The audit draft was saved successfully."
+          : "The audit was saved successfully.",
+        title: "Success",
         timer: 1600,
         timerProgressBar: true,
         showConfirmButton: false,
+        showCancelButton: false,
+        showDenyButton: false,
       });
       if (mountedRef.current) router.push("/audit");
     } catch (error) {
@@ -571,12 +574,12 @@ function AuditForm({ auditId }: { auditId: number | null }) {
         icon: error instanceof AuditFormValidationError ? "warning" : "error",
         title:
           error instanceof AuditFormValidationError
-            ? "Periksa Form"
-            : "Gagal Menyimpan",
+            ? "Check Required Fields"
+            : "Unable to Save",
         text:
           error instanceof Error
             ? error.message
-            : "Terjadi kesalahan saat menyimpan audit.",
+            : "An error occurred while saving the audit.",
       });
     } finally {
       savingRef.current = false;
@@ -615,7 +618,7 @@ function AuditForm({ auditId }: { auditId: number | null }) {
       file.size > MAX_EXCEL_FILE_SIZE_BYTES
     ) {
       setUploadExcelError(
-        `Gunakan file .xlsx dengan ukuran maksimal ${MAX_EXCEL_FILE_SIZE_MB} MB.`,
+        `Use an .xlsx file up to ${MAX_EXCEL_FILE_SIZE_MB} MB.`,
       );
       event.target.value = "";
       return;
@@ -626,7 +629,7 @@ function AuditForm({ auditId }: { auditId: number | null }) {
   function handleUploadExcel(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setUploadExcelError(
-      "Import Excel belum tersedia. Silakan tambahkan referensi dan pertanyaan secara manual.",
+      "Excel import is not available yet. Add standard references and questions manually.",
     );
   }
 
@@ -637,7 +640,7 @@ function AuditForm({ auditId }: { auditId: number | null }) {
         <div className="main-card card">
           <div className="card-body text-center py-5" role="status">
             <div className="spinner-border text-primary" />
-            <p className="mt-2 mb-0">Memuat form audit...</p>
+            <p className="mt-2 mb-0">Loading audit form...</p>
           </div>
         </div>
       </>
@@ -657,7 +660,7 @@ function AuditForm({ auditId }: { auditId: number | null }) {
           Back
         </button>
         <button type="button" className="btn btn-primary" onClick={retryLoad}>
-          Coba Lagi
+          Try Again
         </button>
       </>
     );
@@ -666,7 +669,7 @@ function AuditForm({ auditId }: { auditId: number | null }) {
       <>
         <PageTitle title={title} />
         <div className="alert alert-warning" role="alert">
-          {restriction || "Hanya Administrator yang dapat membuat audit."}
+          {restriction || "Only administrators can create audits."}
         </div>
         <button
           type="button"
@@ -721,6 +724,8 @@ function AuditForm({ auditId }: { auditId: number | null }) {
                         ISO
                       </label>
                       <select
+                        data-hide-search="false"
+                        data-allow-clear="false"
                         id="iso_standard"
                         name="iso_standard"
                         className="form-control aldis-select2"
@@ -751,6 +756,8 @@ function AuditForm({ auditId }: { auditId: number | null }) {
                         Department
                       </label>
                       <select
+                        data-hide-search="false"
+                        data-allow-clear="false"
                         id="department"
                         name="department"
                         className="form-control aldis-select2"
@@ -1012,12 +1019,14 @@ function AuditForm({ auditId }: { auditId: number | null }) {
                           {standardRefQuestions.map((item, index) => (
                             <tr key={item.id}>
                               <td className="text-center align-middle">
-                                {index + 1}
+                                {displayTableValue(index + 1)}
                               </td>
                               <td className="align-middle">
-                                {item.standard_ref}
+                                {displayTableValue(item.standard_ref)}
                               </td>
-                              <td className="align-middle">{item.question}</td>
+                              <td className="align-middle">
+                                {displayTableValue(item.question)}
+                              </td>
                               <td className="text-center align-middle">
                                 <div className="d-flex justify-content-center align-items-center">
                                   <button
@@ -1209,6 +1218,15 @@ function AuditForm({ auditId }: { auditId: number | null }) {
           </div>
         </ModalPortal>
       )}
+    </>
+  );
+}
+
+export default function CreateAuditClient() {
+  return (
+    <>
+      <UiStandards />
+      <CreateAuditClientContent />
     </>
   );
 }

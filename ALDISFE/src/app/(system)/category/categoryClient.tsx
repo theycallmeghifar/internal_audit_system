@@ -1,5 +1,7 @@
 "use client";
 
+import UiStandards from "@/components/common/UiStandards";
+import { displayTableValue } from "@/lib/ui/presentation";
 import { FormEvent, useEffect, useRef, useState } from "react";
 import ModalPortal from "@/components/common/ModalPortal";
 import {
@@ -9,7 +11,7 @@ import {
   deleteIsoCategoryApi,
   IsoCategoryItem,
 } from "@/lib/api/categoryApi";
-import Swal from "sweetalert2";
+import Swal from "@/lib/ui/alerts";
 
 type ModalMode = "add" | "edit" | null;
 
@@ -43,7 +45,7 @@ type DataTableWindow = Window & {
   $?: JQueryStatic;
 };
 
-export default function CategoryClient() {
+function CategoryClientContent() {
   const [categories, setCategories] = useState<IsoCategoryItem[]>([]);
   const [loading, setLoading] = useState<boolean>(true);
   const [submitting, setSubmitting] = useState<boolean>(false);
@@ -70,7 +72,8 @@ export default function CategoryClient() {
 
       setCategories(data.filter((c) => c.isActive));
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Gagal memuat kategori ISO.";
+      const msg =
+        err instanceof Error ? err.message : "Unable to load ISO categories.";
       Swal.fire("Error", msg, "error");
     } finally {
       setLoading(false);
@@ -113,10 +116,13 @@ export default function CategoryClient() {
 
         Swal.fire({
           icon: "success",
-          title: "Berhasil!",
-          text: `Kategori "${form.name}" berhasil ditambahkan.`,
-          timer: 2000,
+          text: `Category "${form.name}" was added successfully.`,
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
       } else if (modalMode === "edit" && editingId !== null) {
         await updateIsoCategoryApi(editingId, {
@@ -125,18 +131,22 @@ export default function CategoryClient() {
 
         Swal.fire({
           icon: "success",
-          title: "Berhasil!",
-          text: "Kategori ISO berhasil diperbarui.",
-          timer: 2000,
+          text: "The ISO category was updated successfully.",
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
       }
 
       closeModal();
       await loadData();
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : "Terjadi kesalahan.";
-      Swal.fire("Gagal", msg, "error");
+      const msg =
+        err instanceof Error ? err.message : "An unexpected error occurred.";
+      Swal.fire("Request Failed", msg, "error");
     } finally {
       setSubmitting(false);
     }
@@ -144,14 +154,12 @@ export default function CategoryClient() {
 
   async function handleDelete(category: IsoCategoryItem) {
     const confirm = await Swal.fire({
-      title: "Hapus Kategori ISO?",
-      text: `Kategori "${category.name}" akan dinonaktifkan.`,
+      title: "Deactivate ISO Category?",
+      text: `Category "${category.name}" will be deactivated.`,
       icon: "warning",
       showCancelButton: true,
-      confirmButtonColor: "#d33",
-      cancelButtonColor: "#3085d6",
-      confirmButtonText: "Ya, Hapus!",
-      cancelButtonText: "Batal",
+      confirmButtonText: "Deactivate",
+      cancelButtonText: "Cancel",
     });
 
     if (confirm.isConfirmed) {
@@ -159,14 +167,20 @@ export default function CategoryClient() {
         await deleteIsoCategoryApi(category.id);
         Swal.fire({
           icon: "success",
-          title: "Terhapus!",
-          text: "Kategori berhasil dinonaktifkan.",
-          timer: 2000,
+          text: "The category was deactivated successfully.",
+          title: "Success",
+          timer: 1600,
           timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
         });
         await loadData();
       } catch (err: unknown) {
-        const msg = err instanceof Error ? err.message : "Gagal menghapus kategori.";
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Unable to deactivate the category.";
         Swal.fire("Error", msg, "error");
       }
     }
@@ -240,12 +254,7 @@ export default function CategoryClient() {
               <i className="pe-7s-copy-file icon-gradient bg-malibu-beach" />
             </div>
 
-            <div>
-              ISO Category
-              <div className="page-title-subheading">
-                Kelola kategori dan klasifikasi standar ISO
-              </div>
-            </div>
+            <div>ISO Category</div>
           </div>
           <div className="page-title-actions">
             <button
@@ -279,7 +288,7 @@ export default function CategoryClient() {
                   <div className="spinner-border text-primary" role="status">
                     <span className="sr-only">Loading...</span>
                   </div>
-                  <p className="mt-2 text-muted">Memuat data kategori ISO...</p>
+                  <p className="mt-2 text-muted">Loading ISO categories...</p>
                 </div>
               ) : (
                 <div className="table-responsive">
@@ -293,14 +302,16 @@ export default function CategoryClient() {
                       <tr>
                         <th style={{ width: 60 }}>No</th>
                         <th>Category Name</th>
-                        <th className="text-center" style={{ width: 120 }}>Action</th>
+                        <th className="text-center" style={{ width: 120 }}>
+                          Action
+                        </th>
                       </tr>
                     </thead>
                     <tbody>
                       {categories.map((cat, index) => (
                         <tr key={cat.id}>
-                          <td>{index + 1}</td>
-                          <td><strong>{cat.name}</strong></td>
+                          <td>{displayTableValue(index + 1)}</td>
+                          <td>{displayTableValue(cat.name)}</td>
                           <td className="text-center">
                             <div className="d-flex justify-content-center align-items-center">
                               <button
@@ -340,14 +351,13 @@ export default function CategoryClient() {
             role="dialog"
             aria-modal="true"
           >
-            <div
-              className="modal-dialog aldis-modal-dialog"
-              role="document"
-            >
+            <div className="modal-dialog aldis-modal-dialog" role="document">
               <form className="modal-content" onSubmit={handleSubmit}>
                 <div className="modal-header">
                   <h5 className="modal-title font-weight-bold">
-                    {modalMode === "add" ? "Tambah Kategori ISO" : "Edit Kategori ISO"}
+                    {modalMode === "add"
+                      ? "Add ISO Category"
+                      : "Edit ISO Category"}
                   </h5>
 
                   <button
@@ -362,13 +372,15 @@ export default function CategoryClient() {
 
                 <div className="modal-body">
                   <div className="form-group">
-                    <label htmlFor="name" className="font-weight-semibold">Category Name <span className="text-danger">*</span></label>
+                    <label htmlFor="name" className="font-weight-semibold">
+                      Category Name <span className="text-danger">*</span>
+                    </label>
                     <input
                       id="name"
                       name="name"
                       type="text"
                       className="form-control"
-                      placeholder="Contoh: Quality Management, Environment, Safety..."
+                      placeholder="Example: Quality Management, Environment, Safety"
                       value={form.name}
                       onChange={(event) =>
                         setForm((prev) => ({
@@ -388,7 +400,7 @@ export default function CategoryClient() {
                     onClick={closeModal}
                     disabled={submitting}
                   >
-                    Batal
+                    Cancel
                   </button>
 
                   <button
@@ -398,11 +410,17 @@ export default function CategoryClient() {
                   >
                     {submitting ? (
                       <>
-                        <span className="spinner-border spinner-border-sm mr-1" role="status" aria-hidden="true"></span>
-                        Menyimpan...
+                        <span
+                          className="spinner-border spinner-border-sm mr-1"
+                          role="status"
+                          aria-hidden="true"
+                        ></span>
+                        Saving...
                       </>
+                    ) : modalMode === "add" ? (
+                      "Save Category"
                     ) : (
-                      modalMode === "add" ? "Simpan Kategori" : "Perbarui Kategori"
+                      "Update Category"
                     )}
                   </button>
                 </div>
@@ -416,6 +434,15 @@ export default function CategoryClient() {
           />
         </ModalPortal>
       )}
+    </>
+  );
+}
+
+export default function CategoryClient() {
+  return (
+    <>
+      <UiStandards />
+      <CategoryClientContent />
     </>
   );
 }

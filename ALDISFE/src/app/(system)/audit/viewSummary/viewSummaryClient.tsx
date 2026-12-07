@@ -1,5 +1,7 @@
 "use client";
 
+import UiStandards from "@/components/common/UiStandards";
+import { statusBadgeClass } from "@/lib/ui/presentation";
 import Link from "next/link";
 import Image from "next/image";
 import { useSearchParams } from "next/navigation";
@@ -42,10 +44,10 @@ type SummaryCheck = AuditChecksheetItem & {
 
 const CATEGORY_CONFIG: Record<CheckCategory, { label: string; badge: string }> =
   {
-    OK: { label: "OK", badge: "badge-success" },
-    OFI: { label: "OFI", badge: "badge-info" },
-    NC_MINOR: { label: "NC Minor", badge: "badge-warning" },
-    NC_MAJOR: { label: "NC Major", badge: "badge-danger" },
+    OK: { label: "OK", badge: statusBadgeClass("OK") },
+    OFI: { label: "OFI", badge: statusBadgeClass("OFI") },
+    NC_MINOR: { label: "NC Minor", badge: statusBadgeClass("NC_MINOR") },
+    NC_MAJOR: { label: "NC Major", badge: statusBadgeClass("NC_MAJOR") },
   };
 
 function normalizeCategory(value: string | null): CheckCategory | null {
@@ -91,14 +93,23 @@ function getCheckOutcome(check: SummaryCheck): {
   badge: string;
 } {
   if (check.improvement?.reviewDecision === "APPROVE")
-    return { label: "Improvement Approved", badge: "badge-success" };
+    return {
+      label: "Improvement Approved",
+      badge: statusBadgeClass("Approved"),
+    };
   if (check.improvement?.reviewDecision === "RETURN")
-    return { label: "Improvement Returned", badge: "badge-warning" };
+    return {
+      label: "Improvement Returned",
+      badge: statusBadgeClass("Returned"),
+    };
   if (check.categoryKey === "OK")
-    return { label: "No Improvement Required", badge: "badge-light" };
+    return {
+      label: "No Improvement Required",
+      badge: statusBadgeClass("No Improvement Required"),
+    };
   return {
     label: check.status || "Review result unavailable",
-    badge: "badge-secondary",
+    badge: statusBadgeClass(check.status),
   };
 }
 
@@ -107,9 +118,9 @@ function getReviewResult(decision: string | null): {
   badge: string;
 } {
   if (decision === "APPROVE")
-    return { label: "Approved", badge: "badge-success" };
+    return { label: "Approved", badge: statusBadgeClass("Approved") };
   if (decision === "RETURN")
-    return { label: "Returned", badge: "badge-warning" };
+    return { label: "Returned", badge: statusBadgeClass("Returned") };
   return { label: decision || "—", badge: "badge-secondary" };
 }
 
@@ -162,7 +173,7 @@ function getAttachmentUrl(file: SummaryAttachment, download = false): string {
 
 function preparePreviewBlob(file: SummaryAttachment, blob: Blob): Blob {
   if (!blob.size)
-    throw new Error("Lampiran kosong dan tidak dapat ditampilkan.");
+    throw new Error("The attachment is empty and cannot be displayed.");
   const serverType = blob.type.toLowerCase().split(";")[0].trim();
   const mimeType =
     !serverType || serverType === "application/octet-stream"
@@ -170,7 +181,7 @@ function preparePreviewBlob(file: SummaryAttachment, blob: Blob): Blob {
       : serverType;
   const previewType = getAttachmentType({ ...file, mimeType });
   if (!previewType || previewType !== getAttachmentType(file))
-    throw new Error("Format lampiran tidak sesuai untuk preview.");
+    throw new Error("The attachment format is not suitable for preview.");
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
   const normalizedMime = mimeType.toLowerCase().split(";")[0].trim();
   const canonicalMime =
@@ -178,7 +189,7 @@ function preparePreviewBlob(file: SummaryAttachment, blob: Blob): Blob {
     IMAGE_MIME_TYPES.includes(normalizedMime)
       ? normalizedMime
       : FILE_MIME_TYPES[extension];
-  if (!canonicalMime) throw new Error("Format lampiran tidak didukung.");
+  if (!canonicalMime) throw new Error("This attachment type is not supported.");
   return new Blob([blob], { type: canonicalMime });
 }
 
@@ -197,7 +208,9 @@ function parseAuditId(values: string[]): number {
     !/^[1-9]\d*$/.test(values[0]) ||
     !isId(Number(values[0]))
   ) {
-    throw new Error("ID audit tidak valid. Buka summary melalui daftar audit.");
+    throw new Error(
+      "The audit ID is invalid. Open the summary from the audit list.",
+    );
   }
   return Number(values[0]);
 }
@@ -218,7 +231,7 @@ function getServerUserId(): undefined {
 function assertActor(userId: number): void {
   if (getSessionUserId() !== userId)
     throw new Error(
-      "Sesi pengguna berubah. Buka kembali audit dari akun yang sesuai.",
+      "Your user session has changed. Reopen the audit with the correct account.",
     );
 }
 
@@ -422,7 +435,7 @@ function AttachmentPreview({
           ) : !url ? (
             <div className="text-center py-5" role="status">
               <span className="spinner-border spinner-border-sm mr-2" />
-              Memuat lampiran...
+              Loading attachment...
             </div>
           ) : previewType === "pdf" ? (
             <iframe
@@ -496,17 +509,14 @@ function PageTitle() {
           <div className="page-title-icon">
             <i className="pe-7s-note2 icon-gradient bg-malibu-beach" />
           </div>
-          <div>
-            Audit Summary
-            <div className="page-title-subheading"></div>
-          </div>
+          <div>Audit Summary</div>
         </div>
       </div>
     </div>
   );
 }
 
-export default function ViewSummaryClient() {
+function ViewSummaryClientContent() {
   const params = useSearchParams();
   const userId = useSyncExternalStore<number | null | undefined>(
     subscribeSession,
@@ -521,7 +531,7 @@ export default function ViewSummaryClient() {
       <>
         <PageTitle />
         <div className="alert alert-danger" role="alert">
-          {error instanceof Error ? error.message : "ID audit tidak valid."}
+          {error instanceof Error ? error.message : "The audit ID is invalid."}
         </div>
         <Link href="/audit" className="btn btn-secondary">
           Back to Audit
@@ -535,7 +545,7 @@ export default function ViewSummaryClient() {
         <PageTitle />
         <div className="text-center py-5" role="status">
           <span className="spinner-border spinner-border-sm mr-2" />
-          Memuat sesi pengguna...
+          Loading user session...
         </div>
       </>
     );
@@ -544,7 +554,7 @@ export default function ViewSummaryClient() {
       <>
         <PageTitle />
         <div className="alert alert-warning" role="alert">
-          Sesi tidak tersedia. Silakan masuk kembali.
+          Your session is unavailable. Please sign in again.
         </div>
         <Link href="/audit" className="btn btn-secondary">
           Back to Audit
@@ -581,14 +591,16 @@ function SummaryLoader({
         if (!active) return;
         assertActor(userId);
         if (data.id !== auditId)
-          throw new Error("Data summary yang dimuat tidak sesuai.");
+          throw new Error(
+            "The loaded summary does not match the requested audit.",
+          );
         setSummary(data);
       } catch (requestError) {
         if (active)
           setError(
             requestError instanceof Error
               ? requestError.message
-              : "Gagal memuat summary audit.",
+              : "Unable to load the audit summary.",
           );
       }
     }
@@ -627,7 +639,7 @@ function SummaryLoader({
         <PageTitle />
         <div className="text-center py-5" role="status">
           <span className="spinner-border spinner-border-sm mr-2" />
-          Memuat summary audit...
+          Loading audit summary...
         </div>
       </>
     );
@@ -671,9 +683,7 @@ function SummaryView({ audit }: { audit: SummaryViewData }) {
                     style={{ gap: "0.75rem" }}
                   >
                     <span className="card-title m-0">Audit Information</span>
-                    <span
-                      className={`badge ${audit.status.trim().toLowerCase() === "closed" ? "badge-success" : "badge-secondary"}`}
-                    >
+                    <span className={`badge ${statusBadgeClass(audit.status)}`}>
                       {audit.displayStatus || audit.status}
                     </span>
                   </span>
@@ -778,7 +788,7 @@ function SummaryView({ audit }: { audit: SummaryViewData }) {
 
               {checks.length === 0 && (
                 <div className="alert alert-info" role="status">
-                  Tidak ada checksheet pada summary audit ini.
+                  This audit summary has no checksheet items.
                 </div>
               )}
               <div className="aldis-checksheet-accordion">
@@ -1003,6 +1013,15 @@ function SummaryView({ audit }: { audit: SummaryViewData }) {
           onClose={() => setPreviewFile(null)}
         />
       )}
+    </>
+  );
+}
+
+export default function ViewSummaryClient() {
+  return (
+    <>
+      <UiStandards />
+      <ViewSummaryClientContent />
     </>
   );
 }

@@ -1,5 +1,7 @@
 "use client";
 
+import UiStandards from "@/components/common/UiStandards";
+import { statusBadgeClass } from "@/lib/ui/presentation";
 import Link from "next/link";
 import Image from "next/image";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -11,7 +13,7 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from "react";
-import Swal from "sweetalert2";
+import Swal from "@/lib/ui/alerts";
 import {
   getAuditAttachmentApi,
   getAuditAttachmentUrl,
@@ -40,9 +42,9 @@ const CATEGORY_CONFIG: Record<
   FindingCategory,
   { label: string; badge: string }
 > = {
-  OFI: { label: "OFI", badge: "badge-info" },
-  NC_MINOR: { label: "NC Minor", badge: "badge-warning" },
-  NC_MAJOR: { label: "NC Major", badge: "badge-danger" },
+  OFI: { label: "OFI", badge: statusBadgeClass("OFI") },
+  NC_MINOR: { label: "NC Minor", badge: statusBadgeClass("NC_MINOR") },
+  NC_MAJOR: { label: "NC Major", badge: statusBadgeClass("NC_MAJOR") },
 };
 const IMAGE_MIME_TYPES = ["image/jpeg", "image/png", "image/webp", "image/gif"];
 const FILE_MIME_TYPES: Record<string, string> = {
@@ -69,7 +71,9 @@ function parseAuditId(values: string[]): number {
     !/^[1-9]\d*$/.test(values[0]) ||
     !isId(Number(values[0]))
   ) {
-    throw new Error("ID audit tidak valid. Buka review melalui daftar audit.");
+    throw new Error(
+      "The audit ID is invalid. Open the review from the audit list.",
+    );
   }
   return Number(values[0]);
 }
@@ -91,7 +95,7 @@ function createFindings(audit: AuditDetail): Finding[] {
     new Set(audit.checksheetItems.map((item) => item.id)).size !==
     audit.checksheetItems.length
   ) {
-    throw new Error("Respons audit memiliki ID finding yang terduplikasi.");
+    throw new Error("The audit response contains duplicate finding IDs.");
   }
   return audit.checksheetItems.flatMap((item) => {
     if (
@@ -102,7 +106,7 @@ function createFindings(audit: AuditDetail): Finding[] {
         !isId(item.improvement.id))
     ) {
       throw new Error(
-        `Data improvement pada Check ${item.checkNumber} tidak lengkap. Muat kembali detail audit.`,
+        `Improvement data for Check ${item.checkNumber} is incomplete. Reload the audit details.`,
       );
     }
     if (!isFindingCategory(item.category)) return [];
@@ -121,12 +125,12 @@ function canReview(finding: Finding): finding is ReviewableFinding {
 
 function getReviewRestriction(audit: AuditDetail): string | null {
   if (normalizedStatus(audit.status) !== "open")
-    return "Review improvement hanya tersedia ketika audit berstatus Open.";
+    return "Improvements can only be reviewed while the audit is Open.";
   if (!audit.permissions.canReviewImprovement)
-    return "Anda tidak memiliki izin untuk mereview improvement audit ini.";
+    return "You do not have permission to review improvements for this audit.";
   return createFindings(audit).some(canReview)
     ? null
-    : "Tidak ada improvement yang menunggu review.";
+    : "No improvements are waiting for review.";
 }
 
 function createDecisions(findings: Finding[]): Decisions {
@@ -148,7 +152,7 @@ function createReviewSubmission(
         const decision = decisions[finding.findingId];
         if (decision !== "APPROVE" && decision !== "RETURN") {
           throw new Error(
-            `Pilih keputusan untuk Check ${finding.checkNumber}.`,
+            `Select a decision for Check ${finding.checkNumber}.`,
           );
         }
         return { findingId: finding.id, improvementId: finding.id, decision };
@@ -187,7 +191,7 @@ function validateReviewContext(
   latest: AuditDetail,
 ): void {
   if (initial.id !== latest.id)
-    throw new Error("Data audit yang dimuat tidak sesuai.");
+    throw new Error("The loaded audit does not match the requested audit.");
   const restriction = getReviewRestriction(latest);
   if (restriction) throw new Error(restriction);
   const previous = createFindings(initial).filter(canReview);
@@ -201,7 +205,7 @@ function validateReviewContext(
     })
   ) {
     throw new Error(
-      "Data improvement berubah di server. Pilihan Anda tetap tersedia di halaman ini. Buka ulang review dan periksa improvement terbaru sebelum submit.",
+      "Improvement data has changed on the server. Your selections remain on this page. Reopen the review and check the latest improvements before submitting.",
     );
   }
 }
@@ -255,7 +259,7 @@ function getAttachmentUrl(file: ReviewAttachment, download = false): string {
 
 function preparePreviewBlob(file: ReviewAttachment, blob: Blob): Blob {
   if (!blob.size)
-    throw new Error("Lampiran kosong dan tidak dapat ditampilkan.");
+    throw new Error("The attachment is empty and cannot be displayed.");
   const serverType = blob.type.toLowerCase().split(";")[0].trim();
   const mimeType =
     !serverType || serverType === "application/octet-stream"
@@ -263,7 +267,7 @@ function preparePreviewBlob(file: ReviewAttachment, blob: Blob): Blob {
       : serverType;
   const previewType = getAttachmentType({ ...file, mimeType });
   if (!previewType || previewType !== getAttachmentType(file))
-    throw new Error("Format lampiran tidak sesuai untuk preview.");
+    throw new Error("The attachment format is not suitable for preview.");
   const extension = file.name.split(".").pop()?.toLowerCase() ?? "";
   const normalizedMime = mimeType.toLowerCase().split(";")[0].trim();
   const canonicalMime =
@@ -271,7 +275,7 @@ function preparePreviewBlob(file: ReviewAttachment, blob: Blob): Blob {
     IMAGE_MIME_TYPES.includes(normalizedMime)
       ? normalizedMime
       : FILE_MIME_TYPES[extension];
-  if (!canonicalMime) throw new Error("Format lampiran tidak didukung.");
+  if (!canonicalMime) throw new Error("This attachment type is not supported.");
   return new Blob([blob], { type: canonicalMime });
 }
 
@@ -291,7 +295,7 @@ function getServerUserId(): undefined {
 function assertActor(userId: number): void {
   if (getSessionUserId() !== userId)
     throw new Error(
-      "Sesi pengguna berubah. Buka kembali audit dari akun yang sesuai.",
+      "Your user session has changed. Reopen the audit with the correct account.",
     );
 }
 function getOnlineSnapshot(): boolean {
@@ -524,7 +528,7 @@ function AttachmentPreview({
           ) : !url ? (
             <div className="text-center py-5" role="status">
               <span className="spinner-border spinner-border-sm mr-2" />
-              Memuat lampiran...
+              Loading attachment...
             </div>
           ) : previewType === "pdf" ? (
             <iframe
@@ -590,7 +594,7 @@ function AttachmentPreview({
   );
 }
 
-export default function ReviewImprovementClient() {
+function ReviewImprovementClientContent() {
   const params = useSearchParams();
   const userId = useSyncExternalStore<number | null | undefined>(
     subscribeSession,
@@ -605,7 +609,7 @@ export default function ReviewImprovementClient() {
       <>
         <PageTitle />
         <div className="alert alert-danger" role="alert">
-          {error instanceof Error ? error.message : "ID audit tidak valid."}
+          {error instanceof Error ? error.message : "The audit ID is invalid."}
         </div>
         <Link href="/audit" className="btn btn-secondary">
           Back to Audit
@@ -619,7 +623,7 @@ export default function ReviewImprovementClient() {
         <PageTitle />
         <div className="text-center py-5" role="status">
           <span className="spinner-border spinner-border-sm mr-2" />
-          Memuat sesi pengguna...
+          Loading user session...
         </div>
       </>
     );
@@ -628,7 +632,7 @@ export default function ReviewImprovementClient() {
       <>
         <PageTitle />
         <div className="alert alert-warning" role="alert">
-          Sesi tidak tersedia. Silakan masuk kembali.
+          Your session is unavailable. Please sign in again.
         </div>
         <Link href="/audit" className="btn btn-secondary">
           Back to Audit
@@ -665,7 +669,9 @@ function ReviewLoader({
         if (!active) return;
         assertActor(userId);
         if (detail.id !== auditId)
-          throw new Error("Data audit yang dimuat tidak sesuai.");
+          throw new Error(
+            "The loaded audit does not match the requested audit.",
+          );
         const restriction = getReviewRestriction(detail);
         if (restriction) throw new Error(restriction);
         setAudit(detail);
@@ -674,7 +680,7 @@ function ReviewLoader({
           setError(
             requestError instanceof Error
               ? requestError.message
-              : "Gagal memuat review improvement.",
+              : "Unable to load the improvement review.",
           );
       }
     }
@@ -713,7 +719,7 @@ function ReviewLoader({
         <PageTitle />
         <div className="text-center py-5" role="status">
           <span className="spinner-border spinner-border-sm mr-2" />
-          Memuat review improvement...
+          Loading improvement review...
         </div>
       </>
     );
@@ -821,7 +827,7 @@ function ReviewForm({ audit, userId }: { audit: AuditDetail; userId: number }) {
     try {
       assertActor(userId);
       if (!navigator.onLine)
-        throw new Error("Hubungkan jaringan sebelum mengirim review.");
+        throw new Error("Connect to the network before submitting the review.");
       const payload = createReviewSubmission(audit, decisionsRef.current);
       const approved = payload.findings.filter(
         (finding) => finding.decision === "APPROVE",
@@ -835,14 +841,12 @@ function ReviewForm({ audit, userId }: { audit: AuditDetail; userId: number }) {
         confirmButtonText: "Submit Review",
         cancelButtonText: "Check Again",
         focusCancel: true,
-        confirmButtonColor: "#3f6ad8",
-        cancelButtonColor: "#6c757d",
       });
       if (!result.isConfirmed || !mountedRef.current) return;
       assertActor(userId);
       if (!navigator.onLine)
         throw new Error(
-          "Jaringan terputus. Pilihan review tetap tersedia di halaman ini.",
+          "The connection was lost. Your review selections remain on this page.",
         );
       const latest = await getAuditByIdApi(audit.id);
       if (!mountedRef.current) return;
@@ -857,10 +861,14 @@ function ReviewForm({ audit, userId }: { audit: AuditDetail; userId: number }) {
       if (!mountedRef.current) return;
       setIsSubmitted(true);
       await Swal.fire({
-        title: "Review Submitted",
-        text: "Review improvement berhasil dikirim. Daftar audit akan memuat status terbaru dari server.",
+        text: "The review was submitted successfully. The audit list will load the latest status from the server.",
         icon: "success",
-        confirmButtonText: "Back to Audit",
+        title: "Success",
+        timer: 1600,
+        timerProgressBar: true,
+        showConfirmButton: false,
+        showCancelButton: false,
+        showDenyButton: false,
       });
       if (mountedRef.current) router.push("/audit");
     } catch (error) {
@@ -868,7 +876,7 @@ function ReviewForm({ audit, userId }: { audit: AuditDetail; userId: number }) {
         const message =
           error instanceof Error
             ? error.message
-            : "Gagal mengirim review. Pilihan Anda tetap tersedia di halaman ini.";
+            : "Unable to submit the review. Your selections remain on this page.";
         setSubmitError(message);
         await Swal.fire({
           title: "Unable to Submit Review",
@@ -894,8 +902,8 @@ function ReviewForm({ audit, userId }: { audit: AuditDetail; userId: number }) {
       <PageTitle />
       {!isOnline && (
         <div className="alert alert-warning" role="status">
-          Anda sedang offline. Pilihan tetap tersedia di halaman ini; sambungkan
-          jaringan sebelum submit.
+          You are offline. Your selections remain on this page. Reconnect before
+          submitting.
         </div>
       )}
       {submitError && (
@@ -908,8 +916,8 @@ function ReviewForm({ audit, userId }: { audit: AuditDetail; userId: number }) {
         </div>
       )}
       <div className="alert alert-info" role="status">
-        Switch mati berarti Return, switch menyala berarti Approve. Periksa
-        keputusan untuk seluruh finding yang menunggu review sebelum submit.
+        Switch off to Return or on to Approve. Review every pending finding
+        before submitting.
       </div>
 
       <div className="row mb-3">
@@ -1049,7 +1057,7 @@ function ReviewForm({ audit, userId }: { audit: AuditDetail; userId: number }) {
                               </span>
                               <span className="d-flex align-items-center">
                                 <span
-                                  className={`badge mr-3 ${!isReviewable ? "badge-secondary" : isApproved ? "badge-success" : "badge-warning"}`}
+                                  className={`badge mr-3 ${statusBadgeClass(!isReviewable ? finding.status : isApproved ? "Approve" : "Return")}`}
                                 >
                                   {!isReviewable
                                     ? finding.status
@@ -1184,7 +1192,7 @@ function ReviewForm({ audit, userId }: { audit: AuditDetail; userId: number }) {
                                   >
                                     {isReviewable
                                       ? "Switch off: Return. Switch on: Approve. Submit Review to confirm your decision."
-                                      : `Finding berstatus ${finding.status} hanya ditampilkan dan tidak dikirim ulang.`}
+                                      : `Finding with status ${finding.status} is read-only and will not be submitted again.`}
                                   </div>
                                 </div>
                                 <div className="custom-control custom-switch aldis-review-switch">
@@ -1301,6 +1309,15 @@ function ReviewForm({ audit, userId }: { audit: AuditDetail; userId: number }) {
           onClose={() => setPreviewFile(null)}
         />
       )}
+    </>
+  );
+}
+
+export default function ReviewImprovementClient() {
+  return (
+    <>
+      <UiStandards />
+      <ReviewImprovementClientContent />
     </>
   );
 }

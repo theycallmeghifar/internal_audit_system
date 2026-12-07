@@ -1,14 +1,37 @@
 "use client";
 
+import UiStandards from "@/components/common/UiStandards";
+import { displayTableValue } from "@/lib/ui/presentation";
+import { FormEvent, useEffect, useRef, useState } from "react";
+import ModalPortal from "@/components/common/ModalPortal";
 import {
-  memo,
-  useEffect,
-  useLayoutEffect,
-  useRef,
-  useState,
-  type FormEvent,
-} from "react";
-import { getActivityLogsApi } from "@/lib/api";
+  getIsoStandardsApi,
+  createIsoStandardApi,
+  updateIsoStandardApi,
+  deleteIsoStandardApi,
+  getIsoCategoriesApi,
+  IsoStandardItem,
+  IsoCategoryItem,
+} from "@/lib/api";
+import Swal from "@/lib/ui/alerts";
+
+type ModalMode = "add" | "edit" | null;
+
+type StandardForm = {
+  code: string;
+  version: string;
+  title: string;
+  categoryId: string;
+  effectiveDate: string;
+};
+
+const emptyForm: StandardForm = {
+  code: "",
+  version: "",
+  title: "",
+  categoryId: "",
+  effectiveDate: "",
+};
 
 type DataTableInstance = {
   destroy: () => void;
@@ -32,103 +55,190 @@ type DataTableWindow = Window & {
   $?: JQueryStatic;
 };
 
-type ActivityLog = {
-  id: number;
-  user: string;
-  activity: string;
-  occurredAt: string;
-};
-
-type LogFilters = {
-  from: string;
-  to: string;
-};
-
-const EMPTY_FILTERS: LogFilters = {
-  from: "",
-  to: "",
-};
-
-const LOG_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
+const DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
   month: "long",
   year: "numeric",
   timeZone: "UTC",
 });
 
-function formatLogDate(value: string) {
+function formatDisplayDate(dateStr: string | null) {
+  if (!dateStr) return "-";
   try {
-    return LOG_DATE_FORMAT.format(new Date(value));
+    return DATE_FORMAT.format(new Date(dateStr));
   } catch {
-    return value.slice(0, 10);
+    return dateStr;
   }
 }
 
-function formatLogTime(value: string) {
-  try {
-    const d = new Date(value);
-    const hours = String(d.getHours()).padStart(2, "0");
-    const minutes = String(d.getMinutes()).padStart(2, "0");
-    return `${hours}.${minutes}`;
-  } catch {
-    return value.slice(11, 16).replace(":", ".");
-  }
-}
+function StandardClientContent() {
+  const [standards, setStandards] = useState<IsoStandardItem[]>([]);
+  const [categories, setCategories] = useState<IsoCategoryItem[]>([]);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [submitting, setSubmitting] = useState<boolean>(false);
+  const [modalMode, setModalMode] = useState<ModalMode>(null);
+  const [editingId, setEditingId] = useState<number | null>(null);
+  const [form, setForm] = useState<StandardForm>(emptyForm);
 
-function filterKey(filters: LogFilters) {
-  return JSON.stringify([filters.from, filters.to]);
-}
-
-function isValidDateTime(value: string) {
-  if (!/^(?!0000)\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(value)) {
-    return false;
-  }
-
-  const date = new Date(`${value}:00Z`);
-
-  return (
-    Number.isFinite(date.getTime()) && date.toISOString().slice(0, 16) === value
-  );
-}
-
-function getFilterError(filters: LogFilters) {
-  if (
-    (filters.from && !isValidDateTime(filters.from)) ||
-    (filters.to && !isValidDateTime(filters.to))
-  ) {
-    return "Please enter a valid date and time.";
-  }
-
-  if (filters.from && filters.to && filters.from > filters.to) {
-    return "Start Date Time must not be later than End Date Time.";
-  }
-
-  return "";
-}
-
-const ActivityLogTable = memo(function ActivityLogTable({
-  logs,
-  loading,
-}: {
-  logs: ActivityLog[];
-  loading: boolean;
-}) {
   const tableRef = useRef<HTMLTableElement>(null);
   const dataTableRef = useRef<DataTableInstance | null>(null);
 
-  useLayoutEffect(() => {
-    if (loading || logs.length === 0) {
-      return;
+  const isModalOpen = modalMode !== null;
+
+  const loadData = async (showLoading = false) => {
+    try {
+      if (showLoading) setLoading(true);
+      const [stdData, catData] = await Promise.all([
+        getIsoStandardsApi(),
+        getIsoCategoriesApi(),
+      ]);
+
+      if (dataTableRef.current) {
+        try {
+          dataTableRef.current.destroy();
+        } catch {}
+        dataTableRef.current = null;
+      }
+
+      setStandards(stdData.filter((s) => s.isActive));
+      setCategories(catData.filter((c) => c.isActive));
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "Unable to load ISO standards.";
+      Swal.fire("Error", msg, "error");
+    } finally {
+      setLoading(false);
     }
+  };
+
+  useEffect(() => {
+    loadData(true);
+  }, []);
+
+  function openAddModal() {
+    setForm(emptyForm);
+    setEditingId(null);
+    setModalMode("add");
+  }
+
+  function openEditModal(std: IsoStandardItem) {
+    setEditingId(std.id);
+    setForm({
+      code: std.code,
+      version: std.version || "",
+      title: std.title,
+      categoryId: std.categoryId ? std.categoryId.toString() : "",
+      effectiveDate: std.effectiveDate ? std.effectiveDate.slice(0, 10) : "",
+    });
+    setModalMode("edit");
+  }
+
+  function closeModal() {
+    setModalMode(null);
+    setEditingId(null);
+    setForm(emptyForm);
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    try {
+      setSubmitting(true);
+      if (modalMode === "add") {
+        await createIsoStandardApi({
+          code: form.code.trim(),
+          version: form.version.trim() || undefined,
+          title: form.title.trim(),
+          categoryId: form.categoryId ? Number(form.categoryId) : null,
+          effectiveDate: form.effectiveDate ? form.effectiveDate : null,
+        });
+
+        Swal.fire({
+          icon: "success",
+          text: `Standard "${form.code}" was added successfully.`,
+          title: "Success",
+          timer: 1600,
+          timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
+        });
+      } else if (modalMode === "edit" && editingId !== null) {
+        await updateIsoStandardApi(editingId, {
+          code: form.code.trim(),
+          version: form.version.trim() || undefined,
+          title: form.title.trim(),
+          categoryId: form.categoryId ? Number(form.categoryId) : null,
+          effectiveDate: form.effectiveDate ? form.effectiveDate : null,
+        });
+
+        Swal.fire({
+          icon: "success",
+          text: "The ISO standard was updated successfully.",
+          title: "Success",
+          timer: 1600,
+          timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
+        });
+      }
+
+      closeModal();
+      await loadData();
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error ? err.message : "An unexpected error occurred.";
+      Swal.fire("Request Failed", msg, "error");
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  async function handleDelete(std: IsoStandardItem) {
+    const confirm = await Swal.fire({
+      title: "Deactivate ISO Standard?",
+      text: `Standard "${std.code} - ${std.title}" will be deactivated.`,
+      icon: "warning",
+      showCancelButton: true,
+      confirmButtonText: "Deactivate",
+      cancelButtonText: "Cancel",
+    });
+
+    if (confirm.isConfirmed) {
+      try {
+        await deleteIsoStandardApi(std.id);
+        Swal.fire({
+          icon: "success",
+          text: "The ISO standard was deactivated successfully.",
+          title: "Success",
+          timer: 1600,
+          timerProgressBar: true,
+          showConfirmButton: false,
+          showCancelButton: false,
+          showDenyButton: false,
+        });
+        await loadData();
+      } catch (err: unknown) {
+        const msg =
+          err instanceof Error
+            ? err.message
+            : "Unable to deactivate the ISO standard.";
+        Swal.fire("Error", msg, "error");
+      }
+    }
+  }
+
+  // DataTable Init / Destroy
+  useEffect(() => {
+    if (loading) return;
 
     let retryCount = 0;
     let retryTimer: number | null = null;
     let isMounted = true;
 
     function initDataTable() {
-      if (!isMounted) {
-        return;
-      }
+      if (!isMounted) return;
 
       const table = tableRef.current;
       const dataTableWindow = window as DataTableWindow;
@@ -159,10 +269,7 @@ const ActivityLogTable = memo(function ActivityLogTable({
     }
 
     function retry() {
-      if (retryCount >= 50) {
-        return;
-      }
-
+      if (retryCount >= 50) return;
       retryCount += 1;
       retryTimer = window.setTimeout(initDataTable, 100);
     }
@@ -171,11 +278,7 @@ const ActivityLogTable = memo(function ActivityLogTable({
 
     return () => {
       isMounted = false;
-
-      if (retryTimer !== null) {
-        window.clearTimeout(retryTimer);
-      }
-
+      if (retryTimer) window.clearTimeout(retryTimer);
       if (dataTableRef.current) {
         try {
           dataTableRef.current.destroy();
@@ -183,119 +286,7 @@ const ActivityLogTable = memo(function ActivityLogTable({
         dataTableRef.current = null;
       }
     };
-  }, [logs]);
-
-  if (loading) {
-    return (
-      <div className="text-center py-5">
-        <div className="spinner-border text-primary" role="status">
-          <span className="sr-only">Loading...</span>
-        </div>
-        <p className="mt-2 text-muted">Memuat data log aktivitas...</p>
-      </div>
-    );
-  }
-
-  return (
-    <div className="activity-log-table-container">
-      <table
-        ref={tableRef}
-        data-datatable={logs.length > 0 ? "true" : undefined}
-        style={{ width: "100%" }}
-        className="table table-hover table-striped table-bordered"
-      >
-        <thead>
-          <tr>
-            <th>No</th>
-            <th>User</th>
-            <th>Activity</th>
-            <th>Date</th>
-            <th>Time</th>
-          </tr>
-        </thead>
-        <tbody>
-          {logs.length === 0 ? (
-            <tr>
-              <td colSpan={5} className="text-center text-muted py-4">
-                No activity logs match the selected period. Adjust or reset the filters.
-              </td>
-            </tr>
-          ) : (
-            logs.map((log, index) => (
-              <tr key={log.id}>
-                <td>{index + 1}</td>
-                <td>{log.user}</td>
-                <td>{log.activity}</td>
-                <td data-order={log.occurredAt.slice(0, 10)}>
-                  {formatLogDate(log.occurredAt)}
-                </td>
-                <td data-order={log.occurredAt.slice(11, 19)}>
-                  {formatLogTime(log.occurredAt)}
-                </td>
-              </tr>
-            ))
-          )}
-        </tbody>
-      </table>
-    </div>
-  );
-});
-
-export default function LogClient() {
-  const [logs, setLogs] = useState<ActivityLog[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [isFilterOpen, setIsFilterOpen] = useState(false);
-  const [resetCount, setResetCount] = useState(0);
-  const [draftFilters, setDraftFilters] = useState<LogFilters>({
-    ...EMPTY_FILTERS,
-  });
-  const [appliedFilters, setAppliedFilters] = useState<LogFilters>({
-    ...EMPTY_FILTERS,
-  });
-
-  const appliedFilterKey = filterKey(appliedFilters);
-  const hasFilterChanges = filterKey(draftFilters) !== appliedFilterKey;
-  const filterError = getFilterError(draftFilters);
-
-  const fetchLogs = async (filters: LogFilters) => {
-    try {
-      setLoading(true);
-      const data = await getActivityLogsApi(filters.from || undefined, filters.to || undefined);
-      const mapped: ActivityLog[] = data.map((item) => ({
-        id: item.id,
-        user: item.userEmail ? `${item.userName} (${item.userEmail})` : item.userName || "System",
-        activity: item.activity,
-        occurredAt: item.logDatetime,
-      }));
-      setLogs(mapped);
-    } catch (err) {
-      console.error("Gagal mengambil log:", err);
-    } finally {
-      setLoading(false);
-    }
-  };
-
-  useEffect(() => {
-    fetchLogs(appliedFilters);
-  }, [appliedFilters]);
-
-  function updateDraftFilter(field: keyof LogFilters, value: string) {
-    setDraftFilters((current) => ({ ...current, [field]: value }));
-  }
-
-  function applyFilters(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-
-    if (!getFilterError(draftFilters) && hasFilterChanges) {
-      setAppliedFilters({ ...draftFilters });
-    }
-  }
-
-  function resetFilters() {
-    setDraftFilters({ ...EMPTY_FILTERS });
-    setAppliedFilters({ ...EMPTY_FILTERS });
-    setResetCount((current) => current + 1);
-  }
+  }, [standards]);
 
   return (
     <>
@@ -303,20 +294,26 @@ export default function LogClient() {
         <div className="page-title-wrapper">
           <div className="page-title-heading">
             <div className="page-title-icon">
-              <i className="pe-7s-news-paper icon-gradient bg-malibu-beach" />
+              <i className="pe-7s-file icon-gradient bg-malibu-beach" />
             </div>
 
-            <div>
-              Activity Log
-              <div className="page-title-subheading">
-                Catatan riwayat aktivitas pengguna di sistem ALDIS
-              </div>
-            </div>
+            <div>ISO Standard Management</div>
           </div>
           <div className="page-title-actions">
             <button
-              className="btn btn-sm btn-outline-primary"
-              onClick={() => fetchLogs(appliedFilters)}
+              type="button"
+              className="mb-2 mr-2 btn-hover-shine btn btn-shadow btn-primary"
+              onClick={openAddModal}
+            >
+              <span className="btn-icon-wrapper pr-2 opacity-7">
+                <i className="ion-android-add fa-w-20"></i>
+              </span>
+              Add Standard
+            </button>
+            <button
+              type="button"
+              className="mb-2 btn btn-outline-primary"
+              onClick={() => loadData(true)}
               disabled={loading}
             >
               <i className="pe-7s-refresh mr-1"></i> Refresh
@@ -327,154 +324,292 @@ export default function LogClient() {
 
       <div className="row">
         <div className="col">
-          <div id="accordion" className="accordion-wrapper mb-3">
-            <div className="card">
-              <div
-                id="headingOne"
-                className="card-header d-flex align-items-center"
-              >
-                <button
-                  type="button"
-                  className="text-left m-0 p-0 btn btn-link btn-block d-flex align-items-center justify-content-between"
-                  aria-expanded={isFilterOpen}
-                  aria-controls="filter_accordion"
-                  onClick={() => setIsFilterOpen((previous) => !previous)}
-                >
-                  <span
-                    className="d-flex align-items-center"
-                    style={{ gap: 9 }}
-                  >
-                    <i
-                      className="pe-7s-filter"
-                      style={{ fontSize: 23, color: "#3f6ad8", lineHeight: 1 }}
-                      aria-hidden="true"
-                    />
-                    <span className="card-title m-0 p-0">Date Time Filter</span>
-                  </span>
-
-                  <i
-                    className={`lnr lnr-chevron-down aldis-accordion-chevron ${
-                      isFilterOpen ? "is-open" : ""
-                    }`}
-                    aria-hidden="true"
-                  />
-                </button>
-              </div>
-
-              <div
-                id="filter_accordion"
-                aria-labelledby="headingOne"
-                className={`collapse ${isFilterOpen ? "show" : ""}`}
-              >
-                <div className="card-body">
-                  <form onSubmit={applyFilters} noValidate>
-                    <div className="form-row align-items-end">
-                      <div className="col-md-3 col-sm-6">
-                        <div className="position-relative form-group mb-md-0">
-                          <label htmlFor="start_datetime">Start Date Time</label>
-                          <input
-                            id="start_datetime"
-                            name="start_datetime"
-                            type="datetime-local"
-                            step={60}
-                            className="form-control"
-                            value={draftFilters.from}
-                            onChange={(event) =>
-                              updateDraftFilter("from", event.currentTarget.value)
-                            }
-                            aria-invalid={Boolean(filterError)}
-                            aria-describedby={
-                              filterError ? "log-filter-error" : undefined
-                            }
-                          />
-                        </div>
-                      </div>
-
-                      <div className="col-md-3 col-sm-6">
-                        <div className="position-relative form-group mb-md-0">
-                          <label htmlFor="end_datetime">End Date Time</label>
-                          <input
-                            id="end_datetime"
-                            name="end_datetime"
-                            type="datetime-local"
-                            step={60}
-                            className="form-control"
-                            value={draftFilters.to}
-                            onChange={(event) =>
-                              updateDraftFilter("to", event.currentTarget.value)
-                            }
-                            aria-invalid={Boolean(filterError)}
-                            aria-describedby={
-                              filterError ? "log-filter-error" : undefined
-                            }
-                          />
-                        </div>
-                      </div>
-                    </div>
-
-                    {filterError && (
-                      <div
-                        id="log-filter-error"
-                        className="text-danger small mt-2"
-                        role="alert"
-                      >
-                        {filterError}
-                      </div>
-                    )}
-
-                    <div
-                      className="d-flex flex-wrap align-items-center justify-content-between mt-3"
-                      style={{ gap: 12 }}
-                    >
-                      <small
-                        className={hasFilterChanges ? "text-warning" : "text-muted"}
-                        role="status"
-                      >
-                        {hasFilterChanges
-                          ? "Unapplied changes. Click Apply Filter to update the table."
-                          : "Filter by the date and time shown in the table. Leave a boundary blank for no limit."}
-                      </small>
-                      <div className="d-flex flex-wrap" style={{ gap: 8 }}>
-                        <button
-                          type="submit"
-                          className="btn-hover-shine btn btn-shadow btn-primary"
-                          disabled={Boolean(filterError) || !hasFilterChanges}
-                        >
-                          Apply Filter
-                        </button>
-                        <button
-                          type="button"
-                          className="btn-hover-shine btn btn-shadow btn-secondary"
-                          onClick={resetFilters}
-                        >
-                          <span className="btn-icon-wrapper pr-2 opacity-7">
-                            <i className="lnr-undo" aria-hidden="true" />
-                          </span>
-                          Reset Filter
-                        </button>
-                      </div>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      <div className="row">
-        <div className="col">
           <div className="main-card card">
             <div className="card-body">
-              <ActivityLogTable
-                key={`${appliedFilterKey}:${resetCount}:${logs.length}`}
-                logs={logs}
-                loading={loading}
-              />
+              {loading && standards.length === 0 ? (
+                <div className="text-center py-5">
+                  <div className="spinner-border text-primary" role="status">
+                    <span className="sr-only">Loading...</span>
+                  </div>
+                  <p className="mt-2 text-muted">Loading ISO standards...</p>
+                </div>
+              ) : (
+                <div className="table-responsive">
+                  <table
+                    ref={tableRef}
+                    data-datatable={standards.length > 0 ? "true" : undefined}
+                    style={{ width: "100%" }}
+                    className="table table-hover table-striped table-bordered"
+                  >
+                    <thead>
+                      <tr>
+                        <th style={{ width: 40 }}>No</th>
+                        <th style={{ width: 120 }}>Code</th>
+                        <th style={{ width: 100 }}>Version</th>
+                        <th>Title</th>
+                        <th>Category</th>
+                        <th style={{ width: 150 }}>Effective Date</th>
+                        <th className="text-center" style={{ width: 100 }}>
+                          Action
+                        </th>
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {standards.map((std, index) => (
+                        <tr key={std.id}>
+                          <td>{displayTableValue(index + 1)}</td>
+                          <td>{displayTableValue(std.code)}</td>
+                          <td>{displayTableValue(std.version || "-")}</td>
+                          <td>{displayTableValue(std.title)}</td>
+                          <td>{displayTableValue(std.categoryName)}</td>
+                          <td>
+                            {displayTableValue(
+                              formatDisplayDate(std.effectiveDate),
+                            )}
+                          </td>
+                          <td className="text-center">
+                            <div className="d-flex justify-content-center align-items-center">
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-warning btn-sm mr-2"
+                                title="Edit Standard"
+                                onClick={() => openEditModal(std)}
+                              >
+                                <i className="lnr-pencil" />
+                              </button>
+                              <button
+                                type="button"
+                                className="btn-icon btn-icon-only btn-hover-shine btn-shadow btn btn-danger btn-sm"
+                                title="Delete Standard"
+                                onClick={() => handleDelete(std)}
+                              >
+                                <i className="lnr-trash" />
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
             </div>
           </div>
         </div>
       </div>
+
+      {isModalOpen && (
+        <ModalPortal>
+          <div
+            className="modal fade show aldis-modal"
+            tabIndex={-1}
+            role="dialog"
+            aria-modal="true"
+          >
+            <div
+              className="modal-dialog aldis-modal-dialog aldis-modal-lg"
+              role="document"
+            >
+              <form className="modal-content" onSubmit={handleSubmit}>
+                <div className="modal-header">
+                  <h5 className="modal-title font-weight-bold">
+                    {modalMode === "add"
+                      ? "Add ISO Standard"
+                      : "Edit ISO Standard"}
+                  </h5>
+
+                  <button
+                    type="button"
+                    className="close"
+                    aria-label="Close"
+                    onClick={closeModal}
+                  >
+                    <span aria-hidden="true">&times;</span>
+                  </button>
+                </div>
+
+                <div className="modal-body">
+                  <div className="form-row">
+                    <div className="col-md-6">
+                      <div className="position-relative form-group">
+                        <label htmlFor="code" className="font-weight-semibold">
+                          Standard Code <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          id="code"
+                          name="code"
+                          type="text"
+                          className="form-control"
+                          placeholder="Example: ISO 9001, ISO 14001, ISO 45001"
+                          value={form.code}
+                          onChange={(event) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              code: event.target.value,
+                            }))
+                          }
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="col-md-6">
+                      <div className="position-relative form-group">
+                        <label
+                          htmlFor="version"
+                          className="font-weight-semibold"
+                        >
+                          Standard Version
+                        </label>
+                        <input
+                          id="version"
+                          name="version"
+                          type="text"
+                          className="form-control"
+                          placeholder="Example: 2015, 2018"
+                          value={form.version}
+                          onChange={(event) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              version: event.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+
+                    <div className="col-md-12">
+                      <div className="position-relative form-group">
+                        <label htmlFor="title" className="font-weight-semibold">
+                          Standard Title <span className="text-danger">*</span>
+                        </label>
+                        <input
+                          id="title"
+                          name="title"
+                          type="text"
+                          className="form-control"
+                          placeholder="Example: Quality Management Systems - Requirements"
+                          value={form.title}
+                          onChange={(event) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              title: event.target.value,
+                            }))
+                          }
+                          required
+                        />
+                      </div>
+                    </div>
+
+                    <div className="col-md-6">
+                      <div className="position-relative form-group">
+                        <label
+                          htmlFor="category"
+                          className="font-weight-semibold"
+                        >
+                          Category
+                        </label>
+                        <select
+                          data-placeholder="Select Category"
+                          data-hide-search="false"
+                          data-allow-clear="false"
+                          id="category"
+                          name="category"
+                          className="form-control aldis-select2"
+                          value={form.categoryId}
+                          onChange={(event) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              categoryId: event.target.value,
+                            }))
+                          }
+                        >
+                          <option value="">Select Category</option>
+                          {categories.map((cat) => (
+                            <option key={cat.id} value={cat.id}>
+                              {cat.name}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="col-md-6">
+                      <div className="position-relative form-group">
+                        <label
+                          htmlFor="effectiveDate"
+                          className="font-weight-semibold"
+                        >
+                          Effective Date
+                        </label>
+                        <input
+                          id="effectiveDate"
+                          name="effectiveDate"
+                          type="date"
+                          className="form-control"
+                          value={form.effectiveDate}
+                          onChange={(event) =>
+                            setForm((prev) => ({
+                              ...prev,
+                              effectiveDate: event.target.value,
+                            }))
+                          }
+                        />
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="modal-footer">
+                  <button
+                    type="button"
+                    className="btn btn-secondary"
+                    onClick={closeModal}
+                    disabled={submitting}
+                  >
+                    Cancel
+                  </button>
+
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={submitting}
+                  >
+                    {submitting ? (
+                      <>
+                        <span
+                          className="spinner-border spinner-border-sm mr-1"
+                          role="status"
+                          aria-hidden="true"
+                        ></span>
+                        Saving...
+                      </>
+                    ) : modalMode === "add" ? (
+                      "Save Standard"
+                    ) : (
+                      "Update Standard"
+                    )}
+                  </button>
+                </div>
+              </form>
+            </div>
+          </div>
+
+          <div
+            className="modal-backdrop fade show aldis-modal-backdrop"
+            onClick={closeModal}
+          />
+        </ModalPortal>
+      )}
+    </>
+  );
+}
+
+export default function StandardClient() {
+  return (
+    <>
+      <UiStandards />
+      <StandardClientContent />
     </>
   );
 }
