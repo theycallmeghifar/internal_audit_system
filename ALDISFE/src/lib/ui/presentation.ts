@@ -23,6 +23,8 @@ export const STATUS_COLORS: Record<string, string> = {
   readytosubmit: "#346c21",
   notrequired: "#49636e",
   administrator: "#783b7d",
+  auditor: "#0f766e",
+  auditee: "#b45309",
   user: "#3e5e88",
   ok: "#20724a",
   ofi: "#006a80",

@@ -229,8 +229,8 @@ function formatDate(value: string | null): string {
   }).format(new Date(`${value}T00:00:00Z`));
 }
 
-function formatFileSize(size: number): string {
-  if (!Number.isFinite(size) || size < 0) return "";
+function formatFileSize(size: number | null): string {
+  if (size === null || !Number.isFinite(size) || size < 0) return "";
   if (size < 1024) return `${size} B`;
   return size < 1024 * 1024
     ? `${Math.round(size / 1024)} KB`

@@ -1,6 +1,18 @@
 "use client";
 
-import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useId,
+  useMemo,
+  useState,
+  useSyncExternalStore,
+  type FormEvent,
+} from "react";
+import { getAuditsApi, type AuditListItem } from "@/lib/api/auditApi";
+import { getDepartmentsApi } from "@/lib/api/departmentApi";
+import { getIsoCategoriesApi } from "@/lib/api/categoryApi";
+import { getIsoStandardsApi } from "@/lib/api/standardApi";
 
 export type AuditStatus = "NOT_YET_STARTED" | "OPEN" | "CLOSED";
 
@@ -72,49 +84,6 @@ const MONTHS = [
 ];
 const NUMBER_FORMAT = new Intl.NumberFormat("en-GB");
 const PAGE_SIZE = 8;
-const DEMO_AUDITORS = ["Jim", "Stanley", "Pam", "Dwight", "Angela", "Michael"];
-const DEMO_ISO_REFERENCES: IsoReference[] = [
-  { category: "Quality Management", standard: "ISO 9001:2015" },
-  { category: "Environmental Management", standard: "ISO 14001:2015" },
-  { category: "Occupational Health & Safety", standard: "ISO 45001:2018" },
-];
-const DEMO_DEPARTMENTS = [
-  {
-    name: "PPIC",
-    auditees: ["Oscar", "Kevin"],
-    topics: ["Production Planning", "Inventory Control"],
-  },
-  {
-    name: "Production",
-    auditees: ["Andy", "Erin"],
-    topics: ["Production Process", "Work Instruction Compliance"],
-  },
-  {
-    name: "Quality Assurance",
-    auditees: ["Phyllis", "Kelly"],
-    topics: ["Quality Management", "Inspection Records"],
-  },
-  {
-    name: "Warehouse",
-    auditees: ["Darryl", "Roy"],
-    topics: ["Material Storage", "Stock Traceability"],
-  },
-  {
-    name: "Purchasing",
-    auditees: ["Meredith", "Creed"],
-    topics: ["Supplier Evaluation", "Purchasing Controls"],
-  },
-  {
-    name: "Engineering",
-    auditees: ["Gabe", "Ryan"],
-    topics: ["Preventive Maintenance", "Equipment Calibration"],
-  },
-  {
-    name: "HR & General Affairs",
-    auditees: ["Toby", "Holly"],
-    topics: ["Competency and Training", "Document Control"],
-  },
-];
 
 function getJakartaDate() {
   const parts = new Intl.DateTimeFormat("en-GB", {
@@ -187,66 +156,43 @@ function emptyCounts(): StatusCounts {
   return { NOT_YET_STARTED: 0, OPEN: 0, CLOSED: 0 };
 }
 
-function createDemoAudits(today: string): DashboardAudit[] {
-  const currentYear = Number(today.slice(0, 4));
-  const currentMonthIndex = monthIndex(today.slice(0, 7))!;
-  const audits: DashboardAudit[] = [];
-
-  for (let year = currentYear - 1; year <= currentYear; year += 1) {
-    let sequence = 0;
-    for (let month = 1; month <= 12; month += 1) {
-      const count = 4 + ((year + month * 7) % 5);
-      for (let index = 0; index < count; index += 1) {
-        sequence += 1;
-        const department =
-          DEMO_DEPARTMENTS[(month + index + year) % DEMO_DEPARTMENTS.length];
-        const iso =
-          DEMO_ISO_REFERENCES[
-            (month + index * 2 + year) % DEMO_ISO_REFERENCES.length
-          ];
-        const auditDate = `${year}-${String(month).padStart(2, "0")}-${String(4 + index * 3).padStart(2, "0")}`;
-        const age = currentMonthIndex - (year * 12 + month - 1);
-        const seed = (year + month * 7 + index * 3) % 13;
-        let status: AuditStatus;
-
-        if (auditDate > today) status = "NOT_YET_STARTED";
-        else if (age >= 4)
-          status =
-            seed < 2 ? "OPEN" : seed === 2 ? "NOT_YET_STARTED" : "CLOSED";
-        else if (age >= 1)
-          status = seed < 7 ? "CLOSED" : seed < 12 ? "OPEN" : "NOT_YET_STARTED";
-        else
-          status = seed < 3 ? "CLOSED" : seed < 11 ? "OPEN" : "NOT_YET_STARTED";
-
-        const auditorIndex = (month + index * 2) % DEMO_AUDITORS.length;
-        const auditors = [DEMO_AUDITORS[auditorIndex]];
-        if (index % 3 !== 0) {
-          auditors.push(
-            DEMO_AUDITORS[
-              (auditorIndex + 1 + (month % 3)) % DEMO_AUDITORS.length
-            ],
-          );
-        }
-
-        audits.push({
-          id: `AUD-${year}-${String(sequence).padStart(3, "0")}`,
-          title: `Internal Audit — ${department.topics[(month + index) % department.topics.length]}`,
-          department: department.name,
-          isoCategory: iso.category,
-          isoStandard: iso.standard,
-          auditDate,
-          status,
-          auditors,
-          auditees: department.auditees.map((name) => ({
-            id: name.toLowerCase(),
-            name,
-          })),
-        });
-      }
-    }
+function mapAuditStatus(status: string): AuditStatus | null {
+  switch ((status ?? "").trim().toLowerCase()) {
+    case "not yet started":
+      return "NOT_YET_STARTED";
+    case "open":
+      return "OPEN";
+    case "closed":
+      return "CLOSED";
+    default:
+      return null;
   }
+}
 
-  return audits;
+function mapApiAuditsToDashboard(
+  items: AuditListItem[],
+  standardCategoryById: Record<number, string>,
+): DashboardAudit[] {
+  const result: DashboardAudit[] = [];
+  for (const item of items) {
+    const mappedStatus = mapAuditStatus(item.status);
+    if (!mappedStatus) continue;
+    const categoryName = item.isoStandardId
+      ? standardCategoryById[item.isoStandardId] || ""
+      : "";
+    result.push({
+      id: `AUD-${String(item.id).padStart(3, "0")}`,
+      title: item.title,
+      department: item.department || "NA",
+      isoCategory: categoryName,
+      isoStandard: item.isoStandard || "NA",
+      auditDate: item.auditDate,
+      status: mappedStatus,
+      auditors: item.auditors.map((a) => a.name),
+      auditees: item.auditees.map((a) => ({ id: String(a.id), name: a.name })),
+    });
+  }
+  return result;
 }
 
 function getFilterOptions(audits: DashboardAudit[]): FilterOptions {
@@ -486,12 +432,16 @@ function DashboardFilter({
   bounds,
   options,
   onApply,
+  onRefresh,
+  isRefreshing,
 }: {
   filters: DashboardFilters;
   today: string;
   bounds: Period;
   options: FilterOptions;
   onApply: (filters: DashboardFilters) => void;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
 }) {
   const [expanded, setExpanded] = useState(false);
   const [draft, setDraft] = useState(filters);
@@ -545,6 +495,19 @@ function DashboardFilter({
               <div className="page-title-subheading"></div>
             </div>
           </div>
+          {onRefresh && (
+            <div className="page-title-actions">
+              <button
+                type="button"
+                className="mb-2 btn btn-outline-primary"
+                onClick={onRefresh}
+                disabled={isRefreshing}
+              >
+                <i className="pe-7s-refresh mr-1" />
+                Refresh
+              </button>
+            </div>
+          )}
         </div>
       </div>
 
@@ -1221,28 +1184,53 @@ function UnfinishedAuditsTable({
 function DashboardContent({
   today,
   audits,
-}: DashboardClientProps & { today: string }) {
-  const records = useMemo(
-    () => audits ?? createDemoAudits(today),
-    [audits, today],
-  );
+  masterOptions,
+  onRefresh,
+  isRefreshing,
+  loadError,
+}: {
+  today: string;
+  audits: DashboardAudit[];
+  masterOptions?: FilterOptions;
+  onRefresh?: () => void;
+  isRefreshing?: boolean;
+  loadError?: string | null;
+}) {
   const [filters, setFilters] = useState<DashboardFilters>(() =>
     defaultFilters(today),
   );
   const summary = useMemo(
-    () => summarizeAudits(records, filters),
-    [records, filters],
+    () => summarizeAudits(audits, filters),
+    [audits, filters],
   );
-  const options = useMemo(() => getFilterOptions(records), [records]);
+  const options = useMemo(() => {
+    const derived = getFilterOptions(audits);
+    if (!masterOptions) return derived;
+    const departments = Array.from(
+      new Set([...masterOptions.departments, ...derived.departments]),
+    ).sort((a, b) => a.localeCompare(b));
+    const isoCategories = Array.from(
+      new Set([...masterOptions.isoCategories, ...derived.isoCategories]),
+    ).sort((a, b) => a.localeCompare(b));
+    const refs = new Map<string, IsoReference>();
+    for (const r of [...masterOptions.isoReferences, ...derived.isoReferences]) {
+      refs.set(JSON.stringify([r.category, r.standard]), r);
+    }
+    return {
+      departments,
+      isoCategories,
+      isoReferences: [...refs.values()],
+    };
+  }, [audits, masterOptions]);
   const bounds = useMemo<Period>(() => {
     const currentYear = Number(today.slice(0, 4));
-    const values = records
+    const values = audits
       .map((audit) => Number(audit.auditDate.slice(0, 4)))
       .filter(Number.isInteger);
     const first = Math.min(currentYear - 2, ...values);
     const last = Math.max(currentYear + 1, ...values);
     return { from: `${first}-01`, to: `${last}-12` };
-  }, [records, today]);
+  }, [audits, today]);
   const appliedFilterKey = filterKey(filters);
 
   return (
@@ -1253,7 +1241,26 @@ function DashboardContent({
         bounds={bounds}
         options={options}
         onApply={setFilters}
+        onRefresh={onRefresh}
+        isRefreshing={isRefreshing}
       />
+      {loadError && (
+        <div
+          className="alert alert-danger d-flex align-items-center justify-content-between mb-3"
+          role="alert"
+        >
+          <span>{loadError}</span>
+          {onRefresh && (
+            <button
+              type="button"
+              className="btn btn-sm btn-outline-danger ml-2"
+              onClick={onRefresh}
+            >
+              Try Again
+            </button>
+          )}
+        </div>
+      )}
       <div className="ad-overview-heading">
         <div>
           <h2>Audit Overview</h2>
@@ -1339,32 +1346,122 @@ function DashboardContent({
         The selected period includes both the start and end months. Closed rate
         = Closed audits ÷ Total audits × 100%.
       </p>
-      {audits === undefined && (
-        <p className="ad-dashboard-note">
-          Sample audits cover January {Number(today.slice(0, 4)) - 1}–December{" "}
-          {today.slice(0, 4)}. Future scheduled audits are Not Yet Started.
-        </p>
-      )}
     </div>
   );
 }
 
-export default function DashboardClient({ audits }: DashboardClientProps = {}) {
-  const [today, setToday] = useState("");
+function subscribeNoop(): () => void {
+  return () => {};
+}
 
-  useEffect(() => {
-    setToday(getJakartaDate());
+function getServerToday(): string {
+  return "";
+}
+
+export default function DashboardClient({ audits }: DashboardClientProps = {}) {
+  const today = useSyncExternalStore(
+    subscribeNoop,
+    getJakartaDate,
+    getServerToday,
+  );
+  const [liveAudits, setLiveAudits] = useState<DashboardAudit[] | null>(null);
+  const [masterOptions, setMasterOptions] = useState<FilterOptions | undefined>(
+    undefined,
+  );
+  const [loading, setLoading] = useState(audits === undefined);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
+
+  const handleRefresh = useCallback(() => {
+    setLoading(true);
+    setLoadError(null);
+    setRefreshVersion((prev) => prev + 1);
   }, []);
 
-  if (!today) {
+  useEffect(() => {
+    if (audits !== undefined) return;
+    const controller = new AbortController();
+    let active = true;
+
+    Promise.all([
+      getAuditsApi({}, controller.signal),
+      getDepartmentsApi(),
+      getIsoCategoriesApi(),
+      getIsoStandardsApi(),
+    ])
+      .then(([auditList, departments, categories, standards]) => {
+        if (!active) return;
+
+        const categoryNameById = Object.fromEntries(
+          categories.map((c) => [c.id, c.name]),
+        );
+        const standardCategoryById: Record<number, string> = {};
+        const isoReferences: IsoReference[] = [];
+
+        for (const std of standards) {
+          const catName =
+            std.categoryName ||
+            (std.categoryId ? categoryNameById[std.categoryId] : "") ||
+            "";
+          standardCategoryById[std.id] = catName;
+          const stdLabel = std.version ? `${std.code}:${std.version}` : std.code;
+          isoReferences.push({ category: catName, standard: stdLabel });
+        }
+
+        setMasterOptions({
+          departments: departments
+            .filter((d) => d.isActive)
+            .map((d) => d.name)
+            .sort((a, b) => a.localeCompare(b)),
+          isoCategories: categories
+            .filter((c) => c.isActive)
+            .map((c) => c.name)
+            .sort((a, b) => a.localeCompare(b)),
+          isoReferences,
+        });
+
+        setLiveAudits(mapApiAuditsToDashboard(auditList, standardCategoryById));
+        setLoadError(null);
+      })
+      .catch((err: unknown) => {
+        if (!active || (err instanceof DOMException && err.name === "AbortError"))
+          return;
+        setLoadError(
+          err instanceof Error
+            ? err.message
+            : "Unable to load audit dashboard.",
+        );
+        setLiveAudits([]);
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [audits, refreshVersion]);
+
+  if (!today || (audits === undefined && loading && liveAudits === null)) {
     return (
       <div className="card mb-3">
         <div className="card-body text-muted" role="status">
+          <span className="spinner-border spinner-border-sm mr-2" />
           Loading audit dashboard…
         </div>
       </div>
     );
   }
 
-  return <DashboardContent today={today} audits={audits} />;
+  return (
+    <DashboardContent
+      today={today}
+      audits={audits ?? liveAudits ?? []}
+      masterOptions={masterOptions}
+      onRefresh={audits === undefined ? handleRefresh : undefined}
+      isRefreshing={loading}
+      loadError={loadError}
+    />
+  );
 }

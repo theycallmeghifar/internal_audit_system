@@ -164,4 +164,55 @@ public class AuthService : IAuthService
 
         return ApiResponse<bool>.Ok(true, "Password berhasil diubah. Silakan masuk dengan password baru.");
     }
+
+    public async Task<ApiResponse<bool>> ChangePasswordAsync(int userId, ChangePasswordRequest request, CancellationToken cancellationToken = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.CurrentPassword))
+            return ApiResponse<bool>.Fail("Password saat ini wajib diisi.");
+
+        if (string.IsNullOrWhiteSpace(request.NewPassword) || request.NewPassword.Length < 8)
+            return ApiResponse<bool>.Fail("Password baru minimal 8 karakter.");
+
+        if (request.NewPassword != request.ConfirmPassword)
+            return ApiResponse<bool>.Fail("Konfirmasi password tidak sama.");
+
+        var user = await _userRepository.GetUserByIdAsync(userId, cancellationToken);
+        if (user is null || !user.IsActive)
+            return ApiResponse<bool>.Fail("User tidak ditemukan atau tidak aktif.");
+
+        var record = await _userRepository.GetUserByEmailAsync(user.Email, cancellationToken);
+        if (record is null)
+            return ApiResponse<bool>.Fail("User tidak ditemukan.");
+
+        var defaultPassword = $"ALDIS#{record.User.EmployeeId.Trim()}";
+        bool currentMatches = string.IsNullOrEmpty(record.PasswordHash)
+            ? request.CurrentPassword == defaultPassword
+            : _passwordHasher.Verify(request.CurrentPassword, record.PasswordHash) || request.CurrentPassword == defaultPassword;
+
+        if (!currentMatches)
+            return ApiResponse<bool>.Fail("Password saat ini tidak sesuai.");
+
+        var newHash = _passwordHasher.Hash(request.NewPassword);
+        var updated = await _userRepository.UpdatePasswordAsync(userId, newHash, cancellationToken);
+        if (!updated)
+            return ApiResponse<bool>.Fail("Gagal mengubah password.");
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await _activityLogRepository.CreateActivityLogAsync(new CreateActivityLogRequest
+                {
+                    UserId = userId,
+                    Activity = $"User {user.Fullname} ({user.Email}) changed their password.",
+                    CreatedBy = user.Fullname
+                });
+            }
+            catch
+            {
+            }
+        });
+
+        return ApiResponse<bool>.Ok(true, "Password berhasil diubah.");
+    }
 }

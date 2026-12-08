@@ -151,10 +151,10 @@ function getEditRestriction(audit: AuditDetail): string | null {
 function getInitialValues(audit: AuditDetail): AuditFormValues {
   return {
     title: audit.title,
-    isoStandardId: String(audit.isoStandardId),
-    departmentId: String(audit.departmentId),
+    isoStandardId: audit.isoStandardId ? String(audit.isoStandardId) : "",
+    departmentId: audit.departmentId ? String(audit.departmentId) : "",
     auditDate: audit.auditDate,
-    auditTime: audit.auditTime,
+    auditTime: audit.auditTime ?? "",
   };
 }
 
@@ -307,7 +307,9 @@ function AuditForm({ auditId }: { auditId: number | null }) {
         (options?.departments ?? [])
           .filter((item) => item.isActive)
           .map((item) => ({ id: item.id, label: item.name })),
-        audit ? [{ id: audit.departmentId, label: audit.department }] : [],
+        audit && audit.departmentId && audit.department
+          ? [{ id: audit.departmentId, label: audit.department }]
+          : [],
       ),
     [options, audit],
   );
@@ -317,7 +319,9 @@ function AuditForm({ auditId }: { auditId: number | null }) {
         (options?.standards ?? [])
           .filter((item) => item.isActive)
           .map((item) => ({ id: item.id, label: getStandardLabel(item) })),
-        audit ? [{ id: audit.isoStandardId, label: audit.isoStandard }] : [],
+        audit && audit.isoStandardId && audit.isoStandard
+          ? [{ id: audit.isoStandardId, label: audit.isoStandard }]
+          : [],
       ),
     [options, audit],
   );

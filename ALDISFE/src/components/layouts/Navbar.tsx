@@ -3,7 +3,13 @@
 import { FormEvent, useEffect, useRef, useState } from "react";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import NotificationDropdown from "@/components/layouts/NotificationDropdown";
-import { clearAuthSession, getAuthUser, UserProfile } from "@/lib/auth";
+import {
+  changePasswordApi,
+  clearAuthSession,
+  getAuthUser,
+  UserProfile,
+} from "@/lib/auth";
+import Swal from "@/lib/ui/alerts";
 
 type NavbarProps = {
   onToggleSidebar: () => void;
@@ -24,6 +30,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [passwordError, setPasswordError] = useState("");
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
 
   useEffect(() => {
     function handleClickOutside(event: globalThis.MouseEvent) {
@@ -64,7 +71,7 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
     setPasswordError("");
   }
 
-  function handleChangePassword(event: FormEvent<HTMLFormElement>) {
+  async function handleChangePassword(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setPasswordError("");
 
@@ -78,12 +85,28 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
       return;
     }
 
-    console.log({
-      oldPassword,
-      newPassword,
-    });
-
-    closeChangePasswordModal();
+    try {
+      setIsChangingPassword(true);
+      const msg = await changePasswordApi(
+        oldPassword,
+        newPassword,
+        confirmPassword,
+      );
+      closeChangePasswordModal();
+      await Swal.fire({
+        icon: "success",
+        title: "Success",
+        text: msg,
+        timer: 1600,
+        showConfirmButton: false,
+      });
+    } catch (err: unknown) {
+      setPasswordError(
+        err instanceof Error ? err.message : "Gagal mengubah kata sandi.",
+      );
+    } finally {
+      setIsChangingPassword(false);
+    }
   }
 
   return (
@@ -352,12 +375,17 @@ export default function Navbar({ onToggleSidebar }: NavbarProps) {
                     type="button"
                     className="btn btn-secondary"
                     onClick={closeChangePasswordModal}
+                    disabled={isChangingPassword}
                   >
                     Close
                   </button>
 
-                  <button type="submit" className="btn btn-primary">
-                    Save changes
+                  <button
+                    type="submit"
+                    className="btn btn-primary"
+                    disabled={isChangingPassword}
+                  >
+                    {isChangingPassword ? "Saving..." : "Save changes"}
                   </button>
                 </div>
               </form>

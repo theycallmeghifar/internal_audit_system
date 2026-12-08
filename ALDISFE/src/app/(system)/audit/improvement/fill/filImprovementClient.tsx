@@ -571,7 +571,8 @@ function formatDate(value: string | null): string {
       })
     : "-";
 }
-function formatFileSize(size: number): string {
+function formatFileSize(size: number | null): string {
+  if (size === null || !Number.isFinite(size) || size < 0) return "";
   return size < 1024 * 1024
     ? `${Math.max(1, Math.round(size / 1024))} KB`
     : `${(size / 1024 / 1024).toFixed(1)} MB`;
@@ -1644,7 +1645,7 @@ function ImprovementForm({
                     </div>
                     <div className="col-md-3 mb-3">
                       <InfoField label="Audit Time">
-                        {audit.auditTime.slice(0, 5)}
+                        {audit.auditTime?.slice(0, 5) || "—"}
                       </InfoField>
                     </div>
                     <div className="col-md-6 mb-3">

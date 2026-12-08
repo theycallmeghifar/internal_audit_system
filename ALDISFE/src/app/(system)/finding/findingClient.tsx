@@ -1,7 +1,10 @@
 "use client";
 
+import UiStandards from "@/components/common/UiStandards";
+import { displayTableValue, statusBadgeClass } from "@/lib/ui/presentation";
 import {
   memo,
+  useCallback,
   useEffect,
   useLayoutEffect,
   useMemo,
@@ -9,6 +12,12 @@ import {
   useState,
   type FormEvent,
 } from "react";
+import {
+  getAuditFindingsApi,
+  type AuditFindingItem,
+} from "@/lib/api/auditApi";
+import { getDepartmentsApi } from "@/lib/api/departmentApi";
+import { getIsoStandardsApi } from "@/lib/api/standardApi";
 
 type DataTableInstance = {
   destroy: () => void;
@@ -180,15 +189,16 @@ function FindingKpiCards({
 }
 
 type FindingStatus = "Improvement Required" | "Improvement Review" | "Approved";
-type FindingCategory = "OFI" | "NC Minor" | "NC Major";
+type FindingCategoryLabel = "OFI" | "NC Minor" | "NC Major";
 
 type Finding = {
   id: number;
+  auditId: number;
   auditTitle: string;
   auditDate: string;
   department: string;
   standard: string;
-  category: FindingCategory;
+  category: FindingCategoryLabel;
   auditee: string;
   auditor: string;
   finding: string;
@@ -213,64 +223,46 @@ const EMPTY_FILTERS: FindingFilters = {
   status: "",
 };
 
-const FINDINGS: Finding[] = [
-  {
-    id: 1,
-    auditTitle: "Internal Audit Sales 2026",
-    auditDate: "2026-09-27",
-    department: "Sales",
-    standard: "ISO 9001:2015",
-    category: "NC Minor",
-    auditee: "Toby",
-    auditor: "Michael",
-    finding:
-      "Document distribution record was not updated according to the latest SOP revision.",
-    status: "Improvement Required",
-  },
-  {
-    id: 2,
-    auditTitle: "Internal Audit Warehouse 2026",
-    auditDate: "2026-09-27",
-    department: "Warehouse",
-    standard: "ISO 14001:2019",
-    category: "OFI",
-    auditee: "Kevin",
-    auditor: "Toby",
-    finding:
-      "Waste segregation monitoring can be improved to ensure better traceability.",
-    status: "Improvement Review",
-  },
-  {
-    id: 3,
-    auditTitle: "Internal Audit Production 2026",
-    auditDate: "2026-09-27",
-    department: "Production",
-    standard: "ISO 9001:2015",
-    category: "NC Major",
-    auditee: "Oscar",
-    auditor: "Pam",
-    finding:
-      "Critical process parameter monitoring was not performed according to approved procedure.",
-    status: "Approved",
-  },
+const FINDING_CATEGORIES: FindingCategoryLabel[] = [
+  "OFI",
+  "NC Minor",
+  "NC Major",
 ];
-
-const DEPARTMENTS = Array.from(
-  new Set([
-    ...FINDINGS.map((finding) => finding.department),
-    "PPIC",
-    "Engineering",
-  ]),
-);
-const ISO_STANDARDS = Array.from(
-  new Set(FINDINGS.map((finding) => finding.standard)),
-);
-const FINDING_CATEGORIES: FindingCategory[] = ["OFI", "NC Minor", "NC Major"];
 const FINDING_STATUSES: FindingStatus[] = [
   "Improvement Required",
   "Improvement Review",
   "Approved",
 ];
+
+function formatCategoryLabel(raw: string): FindingCategoryLabel {
+  const normalized = raw.trim().toUpperCase().replace(/[\s-]+/g, "_");
+  if (normalized === "NC_MINOR") return "NC Minor";
+  if (normalized === "NC_MAJOR") return "NC Major";
+  return "OFI";
+}
+
+function formatStatusLabel(raw: string): FindingStatus {
+  const key = raw.trim().toLowerCase().replace(/[\s_-]/g, "");
+  if (key === "improvementreview") return "Improvement Review";
+  if (key === "approved") return "Approved";
+  return "Improvement Required";
+}
+
+function mapFindingItem(item: AuditFindingItem): Finding {
+  return {
+    id: item.id,
+    auditId: item.auditId,
+    auditTitle: item.auditTitle,
+    auditDate: item.auditDate,
+    department: item.department || "NA",
+    standard: item.isoStandard || "NA",
+    category: formatCategoryLabel(item.category),
+    auditee: item.auditee || "NA",
+    auditor: item.auditor || "NA",
+    finding: item.finding || "NA",
+    status: formatStatusLabel(item.status),
+  };
+}
 
 const AUDIT_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
   day: "numeric",
@@ -280,7 +272,10 @@ const AUDIT_DATE_FORMAT = new Intl.DateTimeFormat("en-GB", {
 });
 
 function formatAuditDate(value: string) {
-  return AUDIT_DATE_FORMAT.format(new Date(`${value}T00:00:00Z`));
+  const parsed = new Date(`${value}T00:00:00Z`);
+  return Number.isNaN(parsed.getTime())
+    ? value
+    : AUDIT_DATE_FORMAT.format(parsed);
 }
 
 function filterKey(filters: FindingFilters) {
@@ -328,14 +323,16 @@ function filterFindings(findings: Finding[], filters: FindingFilters) {
 
 const FindingTable = memo(function FindingTable({
   findings,
+  loading,
 }: {
   findings: Finding[];
+  loading: boolean;
 }) {
   const tableRef = useRef<HTMLTableElement>(null);
   const dataTableRef = useRef<DataTableInstance | null>(null);
 
   useLayoutEffect(() => {
-    if (findings.length === 0) {
+    if (loading || findings.length === 0) {
       return;
     }
 
@@ -344,20 +341,13 @@ const FindingTable = memo(function FindingTable({
     let isMounted = true;
 
     function initDataTable() {
-      if (!isMounted) {
-        return;
-      }
+      if (!isMounted) return;
 
       const table = tableRef.current;
       const dataTableWindow = window as DataTableWindow;
       const jq = dataTableWindow.jQuery ?? dataTableWindow.$;
 
-      if (!table) {
-        retry();
-        return;
-      }
-
-      if (!jq || !jq.fn?.dataTable?.isDataTable) {
+      if (!table || !jq || !jq.fn?.dataTable?.isDataTable) {
         retry();
         return;
       }
@@ -382,11 +372,7 @@ const FindingTable = memo(function FindingTable({
     }
 
     function retry() {
-      if (retryCount >= 50) {
-        console.warn("DataTables gagal di-init: plugin belum tersedia.");
-        return;
-      }
-
+      if (retryCount >= 50) return;
       retryCount += 1;
       retryTimer = window.setTimeout(initDataTable, 100);
     }
@@ -395,20 +381,29 @@ const FindingTable = memo(function FindingTable({
 
     return () => {
       isMounted = false;
-
-      if (retryTimer !== null) {
-        window.clearTimeout(retryTimer);
-      }
-
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
       if (dataTableRef.current) {
-        dataTableRef.current.destroy();
+        try {
+          dataTableRef.current.destroy();
+        } catch {}
         dataTableRef.current = null;
       }
     };
-  }, [findings]);
+  }, [findings, loading]);
+
+  if (loading) {
+    return (
+      <div className="text-center py-5">
+        <div className="spinner-border text-primary" role="status">
+          <span className="sr-only">Loading...</span>
+        </div>
+        <p className="mt-2 text-muted">Loading findings...</p>
+      </div>
+    );
+  }
 
   return (
-    <div className="finding-table-container">
+    <div className="table-responsive finding-table-container">
       <table
         ref={tableRef}
         data-datatable={findings.length > 0 ? "true" : undefined}
@@ -426,42 +421,37 @@ const FindingTable = memo(function FindingTable({
             <th>Finding</th>
             <th>Auditee</th>
             <th>Auditor</th>
-            <th>Status</th>
+            <th className="text-center">Status</th>
           </tr>
         </thead>
         <tbody>
           {findings.length === 0 ? (
             <tr>
               <td colSpan={10} className="text-center text-muted py-4">
-                No findings match the selected filters. Adjust or reset the
-                filters.
+                No findings match the selected filters. Adjust or reset the filters.
               </td>
             </tr>
           ) : (
             findings.map((item, index) => (
               <tr key={item.id}>
-                <td>{index + 1}</td>
-                <td>{item.auditTitle}</td>
+                <td>{displayTableValue(index + 1)}</td>
+                <td>{displayTableValue(item.auditTitle)}</td>
                 <td data-order={item.auditDate}>
-                  {formatAuditDate(item.auditDate)}
+                  {displayTableValue(formatAuditDate(item.auditDate))}
                 </td>
-                <td>{item.department}</td>
-                <td>{item.standard}</td>
-                <td>{item.category}</td>
-                <td>{item.finding}</td>
-                <td>{item.auditee}</td>
-                <td>{item.auditor}</td>
+                <td>{displayTableValue(item.department)}</td>
+                <td>{displayTableValue(item.standard)}</td>
                 <td className="text-center">
-                  <span
-                    className={`badge badge-pill ${
-                      item.status === "Improvement Required"
-                        ? "badge-warning"
-                        : item.status === "Improvement Review"
-                          ? "badge-info"
-                          : "badge-success"
-                    }`}
-                  >
-                    {item.status}
+                  <span className={`badge badge-pill ${statusBadgeClass(item.category)}`}>
+                    {displayTableValue(item.category)}
+                  </span>
+                </td>
+                <td>{displayTableValue(item.finding)}</td>
+                <td>{displayTableValue(item.auditee)}</td>
+                <td>{displayTableValue(item.auditor)}</td>
+                <td className="text-center">
+                  <span className={`badge badge-pill ${statusBadgeClass(item.status)}`}>
+                    {displayTableValue(item.status)}
                   </span>
                 </td>
               </tr>
@@ -473,8 +463,14 @@ const FindingTable = memo(function FindingTable({
   );
 });
 
-export default function FindingClient() {
+function FindingClientContent() {
   const filterFormRef = useRef<HTMLFormElement>(null);
+  const [findings, setFindings] = useState<Finding[]>([]);
+  const [departmentOptions, setDepartmentOptions] = useState<string[]>([]);
+  const [standardOptions, setStandardOptions] = useState<string[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [refreshVersion, setRefreshVersion] = useState(0);
   const [isFilterOpen, setIsFilterOpen] = useState(false);
   const [resetCount, setResetCount] = useState(0);
   const [draftFilters, setDraftFilters] = useState<FindingFilters>({
@@ -484,9 +480,65 @@ export default function FindingClient() {
     ...EMPTY_FILTERS,
   });
 
+  const handleRefresh = useCallback(() => {
+    setLoading(true);
+    setError(null);
+    setRefreshVersion((prev) => prev + 1);
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let active = true;
+
+    Promise.all([
+      getAuditFindingsApi({}, controller.signal),
+      getDepartmentsApi(),
+      getIsoStandardsApi(),
+    ])
+      .then(([findingItems, departments, standards]) => {
+        if (!active) return;
+        const mapped = findingItems.map(mapFindingItem);
+        setFindings(mapped);
+
+        const deptSet = new Set<string>([
+          ...departments.filter((d) => d.isActive).map((d) => d.name),
+          ...mapped.map((f) => f.department).filter((d) => d !== "NA"),
+        ]);
+        setDepartmentOptions(
+          Array.from(deptSet).sort((a, b) => a.localeCompare(b)),
+        );
+
+        const stdSet = new Set<string>([
+          ...standards
+            .filter((s) => s.isActive)
+            .map((s) => (s.version ? `${s.code}:${s.version}` : s.code)),
+          ...mapped.map((f) => f.standard).filter((s) => s !== "NA"),
+        ]);
+        setStandardOptions(
+          Array.from(stdSet).sort((a, b) => a.localeCompare(b)),
+        );
+        setError(null);
+      })
+      .catch((err: unknown) => {
+        if (!active || (err instanceof DOMException && err.name === "AbortError"))
+          return;
+        setError(
+          err instanceof Error ? err.message : "Unable to load audit findings.",
+        );
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+      controller.abort();
+    };
+  }, [refreshVersion]);
+
   const filteredFindings = useMemo(
-    () => filterFindings(FINDINGS, appliedFilters),
-    [appliedFilters],
+    () => filterFindings(findings, appliedFilters),
+    [findings, appliedFilters],
   );
   const appliedFilterKey = filterKey(appliedFilters);
   const hasFilterChanges = filterKey(draftFilters) !== appliedFilterKey;
@@ -513,7 +565,7 @@ export default function FindingClient() {
       .forEach((select) => {
         jq(select).trigger("change.select2");
       });
-  }, [draftFilters]);
+  }, [draftFilters, departmentOptions, standardOptions]);
 
   function updateDraftFilter(field: keyof FindingFilters, value: string) {
     setDraftFilters((current) => ({ ...current, [field]: value }));
@@ -544,12 +596,39 @@ export default function FindingClient() {
 
             <div>
               Findings
-              <div className="page-title-subheading"></div>
+              <div className="page-title-subheading">
+                Audit findings and improvement tracking
+              </div>
             </div>
           </div>
-          <div className="page-title-actions"></div>
+          <div className="page-title-actions">
+            <button
+              type="button"
+              className="mb-2 btn btn-outline-primary"
+              onClick={handleRefresh}
+              disabled={loading}
+            >
+              <i className="pe-7s-refresh mr-1"></i> Refresh
+            </button>
+          </div>
         </div>
       </div>
+
+      {error && (
+        <div
+          className="alert alert-danger d-flex align-items-center justify-content-between mb-3"
+          role="alert"
+        >
+          <span>{error}</span>
+          <button
+            type="button"
+            className="btn btn-sm btn-outline-danger ml-2"
+            onClick={handleRefresh}
+          >
+            Try Again
+          </button>
+        </div>
+      )}
 
       <div className="row">
         <div className="col">
@@ -657,7 +736,7 @@ export default function FindingClient() {
                             }
                           >
                             <option value="">All Departments</option>
-                            {DEPARTMENTS.map((department) => (
+                            {departmentOptions.map((department) => (
                               <option key={department} value={department}>
                                 {department}
                               </option>
@@ -684,7 +763,7 @@ export default function FindingClient() {
                             }
                           >
                             <option value="">All ISO Standards</option>
-                            {ISO_STANDARDS.map((standard) => (
+                            {standardOptions.map((standard) => (
                               <option key={standard} value={standard}>
                                 {standard}
                               </option>
@@ -818,13 +897,23 @@ export default function FindingClient() {
           <div className="main-card card">
             <div className="card-body">
               <FindingTable
-                key={`${appliedFilterKey}:${resetCount}`}
+                key={`${appliedFilterKey}:${resetCount}:${filteredFindings.length}:${loading}`}
                 findings={filteredFindings}
+                loading={loading}
               />
             </div>
           </div>
         </div>
       </div>
+    </>
+  );
+}
+
+export default function FindingClient() {
+  return (
+    <>
+      <UiStandards />
+      <FindingClientContent />
     </>
   );
 }

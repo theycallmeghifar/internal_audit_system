@@ -143,8 +143,8 @@ function formatDate(value: string | null): string {
   }).format(new Date(`${value}T00:00:00Z`));
 }
 
-function formatFileSize(size: number): string {
-  if (!Number.isFinite(size) || size < 0) return "";
+function formatFileSize(size: number | null): string {
+  if (size === null || !Number.isFinite(size) || size < 0) return "";
   if (size < 1024) return `${size} B`;
   return size < 1024 * 1024
     ? `${Math.round(size / 1024)} KB`
@@ -719,7 +719,7 @@ function SummaryView({ audit }: { audit: SummaryViewData }) {
                     </div>
                     <div className="col-md-6 mb-3">
                       <InfoField label="Audit Time">
-                        {audit.auditTime.slice(0, 5) || "—"}
+                        {audit.auditTime?.slice(0, 5) || "—"}
                       </InfoField>
                     </div>
                     <div className="col-md-6">

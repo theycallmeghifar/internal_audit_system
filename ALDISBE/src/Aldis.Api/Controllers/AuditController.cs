@@ -27,6 +27,11 @@ public class AuditController : ControllerBase
     public async Task<ActionResult> GetAll([FromQuery] AuditListQuery query, CancellationToken cancellationToken) =>
         this.ToActionResult(await _auditService.GetAuditsAsync(query, cancellationToken));
 
+    /// <summary>Daftar seluruh temuan (OFI / NC Minor / NC Major) dari audit non-draft untuk halaman Findings.</summary>
+    [HttpGet("findings")]
+    public async Task<ActionResult> GetFindings([FromQuery] AuditFindingListQuery query, CancellationToken cancellationToken) =>
+        this.ToActionResult(await _auditService.GetFindingsAsync(query, cancellationToken));
+
     /// <summary>Detail audit + checksheet + improvement. Dipakai halaman Fill Audit, Fill Improvement, dan Review Improvement.</summary>
     [HttpGet("{id:int}")]
     public async Task<ActionResult> GetById(int id, CancellationToken cancellationToken) =>

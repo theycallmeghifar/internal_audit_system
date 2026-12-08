@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import CalendarClient from "./calendarClient";
 
 export const metadata: Metadata = {
-  title: "User",
+  title: "Calendar",
 };
 
 export default function CalendarPage() {

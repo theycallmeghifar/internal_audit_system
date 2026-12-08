@@ -121,3 +121,30 @@ export async function resetPasswordApi(
 
   return json.message || "Password berhasil diubah.";
 }
+
+export async function changePasswordApi(
+  currentPassword: string,
+  newPassword: string,
+  confirmPassword: string
+): Promise<string> {
+  const token = getAuthToken();
+  const user = getAuthUser();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+  if (user?.id) headers["X-User-Id"] = String(user.id);
+
+  const res = await fetch(`${API_BASE_URL}/api/auth/change-password`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
+  });
+
+  const json = await res.json();
+  if (!res.ok || !json.success) {
+    throw new Error(json.message || "Gagal mengubah kata sandi.");
+  }
+
+  return json.message || "Password berhasil diubah.";
+}

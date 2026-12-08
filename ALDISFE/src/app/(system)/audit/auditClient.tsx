@@ -161,6 +161,7 @@ async function getAuditListWithDrafts(
 function getAuditStartTime(audit: AuditListItem): number | null {
   if (
     !/^\d{4}-\d{2}-\d{2}$/.test(audit.auditDate) ||
+    !audit.auditTime ||
     !/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d(?:\.\d{1,7})?)?$/.test(
       audit.auditTime,
     )
@@ -274,10 +275,11 @@ function getFilterOptions(
 ): FilterOption[] {
   const options = new Map<number, string>();
   for (const audit of audits) {
-    options.set(
-      type === "department" ? audit.departmentId : audit.isoStandardId,
-      audit[type],
-    );
+    const id = type === "department" ? audit.departmentId : audit.isoStandardId;
+    const name = audit[type];
+    if (id && name) {
+      options.set(id, name);
+    }
   }
   return Array.from(options, ([id, name]) => ({ id, name })).sort((a, b) =>
     a.name.localeCompare(b.name),
@@ -637,7 +639,9 @@ function AuditTable({
                 <td>{displayTableValue(audit.isoStandard)}</td>
                 <td>
                   {displayTableValue(
-                    displayLabels.departmentCodes[audit.departmentId] || "-",
+                    (audit.departmentId &&
+                      displayLabels.departmentCodes[audit.departmentId]) ||
+                      "-",
                   )}
                 </td>
                 <td>

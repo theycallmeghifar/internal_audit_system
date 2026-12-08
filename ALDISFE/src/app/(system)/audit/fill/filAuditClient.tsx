@@ -1309,7 +1309,7 @@ function AuditChecksheetForm({
                     </div>
                     <div className="col-md-3 mb-3">
                       <InfoField label="Audit Time">
-                        {audit.auditTime.slice(0, 5)}
+                        {audit.auditTime?.slice(0, 5) || "—"}
                       </InfoField>
                     </div>
                     <div className="col-md-6 mb-3">

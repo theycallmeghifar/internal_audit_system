@@ -68,6 +68,47 @@ public class AuditRepository : IAuditRepository
             .ToListAsync(cancellationToken);
     }
 
+    public async Task<List<AuditDetailEntity>> ListFindingsAsync(AuditListFilter filter, string? category, string? detailStatus, CancellationToken cancellationToken = default)
+    {
+        var query = _context.AuditDetails
+            .AsNoTracking()
+            .Include(d => d.Pic)
+            .Include(d => d.AuditHeader).ThenInclude(h => h.Department)
+            .Include(d => d.AuditHeader).ThenInclude(h => h.IsoStandard)
+            .Include(d => d.AuditHeader).ThenInclude(h => h.AuditAuditors).ThenInclude(x => x.User)
+            .Include(d => d.AuditHeader).ThenInclude(h => h.AuditAuditees).ThenInclude(x => x.User)
+            .AsSplitQuery()
+            .Where(d => d.IsActive
+                     && d.AuditHeader.IsActive
+                     && d.AuditHeader.Status != AuditStatus.Draft
+                     && (d.FindingCategory == FindingCategory.Ofi
+                         || d.FindingCategory == FindingCategory.NcMinor
+                         || d.FindingCategory == FindingCategory.NcMajor));
+
+        if (filter.From.HasValue)
+            query = query.Where(d => d.AuditHeader.AuditDate >= filter.From.Value);
+
+        if (filter.To.HasValue)
+            query = query.Where(d => d.AuditHeader.AuditDate <= filter.To.Value);
+
+        if (filter.DepartmentId.HasValue)
+            query = query.Where(d => d.AuditHeader.DepartmentId == filter.DepartmentId.Value);
+
+        if (filter.IsoStandardId.HasValue)
+            query = query.Where(d => d.AuditHeader.IsoStandardId == filter.IsoStandardId.Value);
+
+        if (!string.IsNullOrWhiteSpace(category))
+            query = query.Where(d => d.FindingCategory == category);
+
+        if (!string.IsNullOrWhiteSpace(detailStatus))
+            query = query.Where(d => d.Status == detailStatus);
+
+        return await query
+            .OrderByDescending(d => d.AuditHeader.AuditDate)
+            .ThenByDescending(d => d.Id)
+            .ToListAsync(cancellationToken);
+    }
+
     public Task<UserEntity?> GetActiveUserAsync(int id, CancellationToken cancellationToken = default) =>
         _context.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == id && u.IsActive, cancellationToken);
 

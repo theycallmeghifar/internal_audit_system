@@ -40,6 +40,16 @@ public class AuditListQuery
     public int? IsoStandardId { get; set; }
 }
 
+public class AuditFindingListQuery
+{
+    public string? StartPeriod { get; set; }
+    public string? EndPeriod { get; set; }
+    public int? DepartmentId { get; set; }
+    public int? IsoStandardId { get; set; }
+    public string? Category { get; set; }
+    public string? Status { get; set; }
+}
+
 /// <summary>Satu item checksheet yang dikirim auditor (autosave maupun submit).</summary>
 public class ChecksheetItemRequest
 {

@@ -58,10 +58,8 @@ public class AuditService : IAuditService
 
             if (status == AuditStatus.Draft)
             {
-                /* TODO: UNCOMMENT FOR PRODUCTION DEPLOYMENT
                 if (!IsAdmin(user))
                     return Fail<IEnumerable<AuditListItemResponse>>(ApiErrorCodes.Forbidden, "Only an administrator can view draft audits.");
-                */
 
                 filter.IncludeDrafts = true;
             }
@@ -91,6 +89,96 @@ public class AuditService : IAuditService
         return ApiResponse<IEnumerable<AuditListItemResponse>>.Ok(items);
     }
 
+    public async Task<ApiResponse<IEnumerable<AuditFindingListItemResponse>>> GetFindingsAsync(AuditFindingListQuery query, CancellationToken cancellationToken = default)
+    {
+        var user = await GetCurrentUserAsync(cancellationToken);
+        if (user is null)
+            return Unauthorized<IEnumerable<AuditFindingListItemResponse>>();
+
+        var filter = new AuditListFilter
+        {
+            DepartmentId = NormalizeId(query.DepartmentId),
+            IsoStandardId = NormalizeId(query.IsoStandardId)
+        };
+
+        if (!string.IsNullOrWhiteSpace(query.StartPeriod))
+        {
+            if (!TryParsePeriod(query.StartPeriod, out var from))
+                return Fail<IEnumerable<AuditFindingListItemResponse>>(ApiErrorCodes.Validation, "startPeriod must use the yyyy-MM format.");
+
+            filter.From = from;
+        }
+
+        if (!string.IsNullOrWhiteSpace(query.EndPeriod))
+        {
+            if (!TryParsePeriod(query.EndPeriod, out var endMonth))
+                return Fail<IEnumerable<AuditFindingListItemResponse>>(ApiErrorCodes.Validation, "endPeriod must use the yyyy-MM format.");
+
+            filter.To = endMonth.AddMonths(1).AddDays(-1);
+        }
+
+        string? category = null;
+        if (!string.IsNullOrWhiteSpace(query.Category))
+        {
+            category = FindingCategory.Normalize(query.Category);
+            if (!FindingCategory.RequiresImprovement(category))
+                return Fail<IEnumerable<AuditFindingListItemResponse>>(ApiErrorCodes.Validation,
+                    "Category must be one of: OFI, NC Minor, NC Major.");
+        }
+
+        string? detailStatus = null;
+        if (!string.IsNullOrWhiteSpace(query.Status))
+        {
+            var key = new string(query.Status.Where(char.IsLetter).ToArray()).ToLowerInvariant();
+            detailStatus = key switch
+            {
+                "improvementrequired" => AuditDetailStatus.ImprovementRequired,
+                "improvementreview" => AuditDetailStatus.ImprovementReview,
+                "approved" => AuditDetailStatus.Approved,
+                _ => null
+            };
+            if (detailStatus is null)
+                return Fail<IEnumerable<AuditFindingListItemResponse>>(ApiErrorCodes.Validation,
+                    "Status must be one of: Improvement Required, Improvement Review, Approved.");
+        }
+
+        var findings = await _repository.ListFindingsAsync(filter, category, detailStatus, cancellationToken);
+        var items = findings.Select(d =>
+        {
+            var auditors = d.AuditHeader.AuditAuditors
+                .OrderBy(a => a.Id)
+                .Select(a => a.User.Nickname ?? a.User.Fullname)
+                .Where(n => !string.IsNullOrWhiteSpace(n));
+
+            var auditees = d.AuditHeader.AuditAuditees
+                .OrderBy(a => a.Id)
+                .Select(a => a.User.Nickname ?? a.User.Fullname)
+                .Where(n => !string.IsNullOrWhiteSpace(n));
+
+            return new AuditFindingListItemResponse
+            {
+                Id = d.Id,
+                AuditId = d.AuditHeaderId,
+                AuditTitle = d.AuditHeader.Title,
+                AuditDate = d.AuditHeader.AuditDate,
+                DepartmentId = d.AuditHeader.DepartmentId,
+                Department = d.AuditHeader.Department?.Name,
+                IsoStandardId = d.AuditHeader.IsoStandardId,
+                IsoStandard = FormatIso(d.AuditHeader.IsoStandard),
+                Category = d.FindingCategory ?? string.Empty,
+                Finding = d.ObjectiveEvidenceFinding ?? string.Empty,
+                PicId = d.PicId,
+                Auditee = d.Pic is not null
+                    ? (d.Pic.Nickname ?? d.Pic.Fullname)
+                    : string.Join(", ", auditees),
+                Auditor = string.Join(", ", auditors),
+                Status = d.Status ?? string.Empty
+            };
+        }).ToList();
+
+        return ApiResponse<IEnumerable<AuditFindingListItemResponse>>.Ok(items);
+    }
+
     public async Task<ApiResponse<AuditDetailResponse>> GetAuditAsync(int id, CancellationToken cancellationToken = default)
     {
         var user = await GetCurrentUserAsync(cancellationToken);
@@ -98,11 +186,7 @@ public class AuditService : IAuditService
             return Unauthorized<AuditDetailResponse>();
 
         var audit = await _repository.GetAuditAsync(id, false, cancellationToken);
-        /* TODO: UNCOMMENT FOR PRODUCTION DEPLOYMENT
         if (audit is null || (audit.Status == AuditStatus.Draft && !IsAdmin(user)))
-            return NotFound<AuditDetailResponse>();
-        */
-        if (audit is null)
             return NotFound<AuditDetailResponse>();
 
         return ApiResponse<AuditDetailResponse>.Ok(MapDetail<AuditDetailResponse>(audit, user));
@@ -167,10 +251,8 @@ public class AuditService : IAuditService
         if (user is null)
             return Unauthorized<int>();
 
-        /* TODO: UNCOMMENT FOR PRODUCTION DEPLOYMENT
         if (!IsAdmin(user))
             return Fail<int>(ApiErrorCodes.Forbidden, "Only an administrator can create an audit.");
-        */
 
         var validation = await ValidateAuditRequestAsync(request, cancellationToken);
         if (validation.Errors.Count > 0)
@@ -206,10 +288,8 @@ public class AuditService : IAuditService
         if (user is null)
             return Unauthorized<int>();
 
-        /* TODO: UNCOMMENT FOR PRODUCTION DEPLOYMENT
         if (!IsAdmin(user))
             return Fail<int>(ApiErrorCodes.Forbidden, "Only an administrator can edit an audit.");
-        */
 
         var audit = await _repository.GetAuditAsync(id, true, cancellationToken);
         if (audit is null)
@@ -379,10 +459,8 @@ public class AuditService : IAuditService
         if (audit is null)
             return NotFound<AuditStatusResponse>();
 
-        /* TODO: UNCOMMENT FOR PRODUCTION DEPLOYMENT
         if (audit.AuditAuditees.All(a => a.UserId != user.Id))
             return Fail<AuditStatusResponse>(ApiErrorCodes.Forbidden, "Only an auditee of this audit can fill the improvement.");
-        */
 
         if (audit.Status != AuditStatus.Open)
             return Fail<AuditStatusResponse>(ApiErrorCodes.Conflict, "Improvements can only be submitted while the audit status is Open.");
@@ -565,23 +643,10 @@ public class AuditService : IAuditService
 
     private async Task<UserEntity?> GetCurrentUserAsync(CancellationToken cancellationToken)
     {
-        /* TODO: UNCOMMENT FOR PRODUCTION DEPLOYMENT
         if (_currentUser.UserId is not int userId)
             return null;
 
         return await _repository.GetActiveUserAsync(userId, cancellationToken);
-        */
-
-        // MODE DEVELOPMENT / TESTING TANPA LOGIN:
-        // Jika ada X-User-Id diisi, gunakan user tersebut; jika tidak ada, gunakan user default (Admin ID 2)
-        if (_currentUser.UserId is int userId)
-        {
-            var activeUser = await _repository.GetActiveUserAsync(userId, cancellationToken);
-            if (activeUser is not null) return activeUser;
-        }
-
-        return await _repository.GetActiveUserAsync(2, cancellationToken)
-            ?? new UserEntity { Id = 2, Fullname = "Muhammad Al Ghifari", Role = UserRoles.Administrator };
     }
 
     private async Task<AuditAccess> LoadForAuditorAsync(int auditId, CancellationToken cancellationToken)
@@ -594,10 +659,8 @@ public class AuditService : IAuditService
         if (audit is null)
             return new AuditAccess(null, null, NotFound<AuditStatusResponse>());
 
-        /* TODO: UNCOMMENT FOR PRODUCTION DEPLOYMENT
         if (audit.AuditAuditors.All(a => a.UserId != user.Id))
             return new AuditAccess(null, null, Fail<AuditStatusResponse>(ApiErrorCodes.Forbidden, "Only an auditor of this audit can perform this action."));
-        */
 
         return new AuditAccess(user, audit, null);
     }
@@ -920,21 +983,15 @@ public class AuditService : IAuditService
 
     private static AuditPermissionsResponse GetPermissions(AuditHeaderEntity audit, UserEntity user)
     {
-        /* TODO: UNCOMMENT FOR PRODUCTION DEPLOYMENT
         var isAuditor = audit.AuditAuditors.Any(a => a.UserId == user.Id);
         var isAuditee = audit.AuditAuditees.Any(a => a.UserId == user.Id);
-        var canEdit = IsAdmin(user) && (audit.Status == AuditStatus.Draft || (notStarted && audit.StartedDate is null));
-        */
-
-        // MODE DEVELOPMENT / TESTING TANPA LOGIN: Tombol aksi aktif otomatis sesuai siklus status audit
-        var isAuditor = true;
-        var isAuditee = true;
         var notStarted = audit.Status == AuditStatus.NotYetStarted;
         var isOpen = audit.Status == AuditStatus.Open;
 
         return new AuditPermissionsResponse
         {
-            CanEdit = audit.Status == AuditStatus.Draft || (notStarted && audit.StartedDate is null),
+            CanEdit = IsAdmin(user) &&
+                      (audit.Status == AuditStatus.Draft || (notStarted && audit.StartedDate is null)),
             CanStart = notStarted && isAuditor,
             CanFillAudit = notStarted && isAuditor,
             CanFillImprovement = isOpen && isAuditee &&

@@ -20,6 +20,7 @@ public interface IAuditRepository
 {
     Task<AuditHeaderEntity?> GetAuditAsync(int id, bool track, CancellationToken cancellationToken = default);
     Task<List<AuditHeaderEntity>> ListAuditsAsync(AuditListFilter filter, CancellationToken cancellationToken = default);
+    Task<List<AuditDetailEntity>> ListFindingsAsync(AuditListFilter filter, string? category, string? detailStatus, CancellationToken cancellationToken = default);
 
     Task<UserEntity?> GetActiveUserAsync(int id, CancellationToken cancellationToken = default);
     Task<List<UserEntity>> GetActiveUsersAsync(IReadOnlyCollection<int> ids, CancellationToken cancellationToken = default);

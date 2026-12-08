@@ -142,3 +142,21 @@ public class AuditStatusResponse
     public string Status { get; set; } = string.Empty;
     public string DisplayStatus { get; set; } = string.Empty;
 }
+
+public class AuditFindingListItemResponse
+{
+    public int Id { get; set; }
+    public int AuditId { get; set; }
+    public string AuditTitle { get; set; } = string.Empty;
+    public DateOnly AuditDate { get; set; }
+    public int? DepartmentId { get; set; }
+    public string? Department { get; set; }
+    public int? IsoStandardId { get; set; }
+    public string? IsoStandard { get; set; }
+    public string Category { get; set; } = string.Empty;
+    public string Finding { get; set; } = string.Empty;
+    public int? PicId { get; set; }
+    public string? Auditee { get; set; }
+    public string Auditor { get; set; } = string.Empty;
+    public string Status { get; set; } = string.Empty;
+}

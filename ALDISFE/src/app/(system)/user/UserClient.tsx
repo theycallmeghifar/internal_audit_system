@@ -83,7 +83,7 @@ function getUserFormError(form: UserForm): string | null {
     Number(form.departmentId) <= 0
   )
     return "Select a valid department.";
-  if (!["Administrator", "User"].includes(form.role)) {
+  if (!["Administrator", "Auditor", "Auditee", "User"].includes(form.role)) {
     return "Select a valid role.";
   }
   return null;
@@ -692,6 +692,8 @@ function UserClientContent() {
                           required
                         >
                           <option value="Administrator">Administrator</option>
+                          <option value="Auditor">Auditor</option>
+                          <option value="Auditee">Auditee</option>
                           <option value="User">User</option>
                         </select>
                       </div>

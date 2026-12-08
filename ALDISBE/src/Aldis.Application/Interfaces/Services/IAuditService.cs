@@ -6,6 +6,7 @@ namespace Aldis.Application.Interfaces.Services;
 public interface IAuditService
 {
     Task<ApiResponse<IEnumerable<AuditListItemResponse>>> GetAuditsAsync(AuditListQuery query, CancellationToken cancellationToken = default);
+    Task<ApiResponse<IEnumerable<AuditFindingListItemResponse>>> GetFindingsAsync(AuditFindingListQuery query, CancellationToken cancellationToken = default);
     Task<ApiResponse<AuditDetailResponse>> GetAuditAsync(int id, CancellationToken cancellationToken = default);
     Task<ApiResponse<int>> CreateAuditAsync(CreateAuditRequest request, CancellationToken cancellationToken = default);
     Task<ApiResponse<int>> UpdateAuditAsync(int id, UpdateAuditRequest request, CancellationToken cancellationToken = default);

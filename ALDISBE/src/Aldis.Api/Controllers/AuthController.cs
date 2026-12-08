@@ -10,10 +10,12 @@ namespace Aldis.Api.Controllers;
 public class AuthController : ControllerBase
 {
     private readonly IAuthService _authService;
+    private readonly ICurrentUserService _currentUserService;
 
-    public AuthController(IAuthService authService)
+    public AuthController(IAuthService authService, ICurrentUserService currentUserService)
     {
         _authService = authService;
+        _currentUserService = currentUserService;
     }
 
     [HttpPost("login")]
@@ -50,6 +52,19 @@ public class AuthController : ControllerBase
     public async Task<ActionResult<ApiResponse<bool>>> ResetPassword([FromBody] ResetPasswordRequest request, CancellationToken cancellationToken)
     {
         var result = await _authService.ResetPasswordAsync(request, cancellationToken);
+        if (!result.Success)
+            return BadRequest(result);
+
+        return Ok(result);
+    }
+
+    [HttpPost("change-password")]
+    public async Task<ActionResult<ApiResponse<bool>>> ChangePassword([FromBody] ChangePasswordRequest request, CancellationToken cancellationToken)
+    {
+        if (_currentUserService.UserId is not int userId)
+            return Unauthorized(ApiResponse<bool>.Fail("Sesi pengguna tidak valid. Silakan login kembali.", "UNAUTHORIZED"));
+
+        var result = await _authService.ChangePasswordAsync(userId, request, cancellationToken);
         if (!result.Success)
             return BadRequest(result);
 

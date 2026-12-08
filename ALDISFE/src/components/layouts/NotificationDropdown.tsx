@@ -1,31 +1,19 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { getAuditsApi, type AuditListItem } from "@/lib/api/auditApi";
+import { getAuthUser } from "@/lib/auth";
 
 type NotificationItem = {
-  id: number;
+  id: string;
+  auditId: number;
   userName: string;
   title: string;
   description: string;
   time: string;
+  href: string;
 };
-
-const dummyNotifications: NotificationItem[] = [
-  {
-    id: 1,
-    userName: "Alina Mcloughlin",
-    title: "Audit schedule updated",
-    description: "Jadwal audit internal telah diperbarui oleh Administrator.",
-    time: "5 menit lalu",
-  },
-  {
-    id: 2,
-    userName: "Bryan Adams",
-    title: "New finding created",
-    description: "Terdapat finding baru yang membutuhkan tindak lanjut.",
-    time: "20 menit lalu",
-  },
-];
 
 function getInitials(name: string) {
   return name
@@ -36,12 +24,67 @@ function getInitials(name: string) {
     .join("");
 }
 
+function buildNotifications(audits: AuditListItem[]): NotificationItem[] {
+  const items: NotificationItem[] = [];
+  for (const audit of audits) {
+    if (audit.permissions.canFillImprovement) {
+      items.push({
+        id: `imp-${audit.id}`,
+        auditId: audit.id,
+        userName: audit.auditors[0]?.name || "Auditor",
+        title: "Improvement Required",
+        description: `Audit "${audit.title}" membutuhkan tindakan perbaikan dari Auditee.`,
+        time: audit.auditDate,
+        href: `/audit/improvement/fill?id=${audit.id}`,
+      });
+    } else if (audit.permissions.canReviewImprovement) {
+      items.push({
+        id: `rev-${audit.id}`,
+        auditId: audit.id,
+        userName: audit.auditees[0]?.name || "Auditee",
+        title: "Improvement Ready for Review",
+        description: `Perbaikan pada audit "${audit.title}" siap direview oleh Auditor.`,
+        time: audit.auditDate,
+        href: `/audit/improvement/review?id=${audit.id}`,
+      });
+    } else if (audit.permissions.canStart || audit.permissions.canFillAudit) {
+      items.push({
+        id: `start-${audit.id}`,
+        auditId: audit.id,
+        userName: audit.department || "Audit Plan",
+        title: audit.isStarted ? "Audit In Progress" : "Scheduled Audit Ready",
+        description: `Audit "${audit.title}" siap untuk diisi checksheet.`,
+        time: audit.auditDate,
+        href: audit.isStarted ? `/audit/fill?id=${audit.id}` : `/audit`,
+      });
+    }
+  }
+  return items;
+}
+
 export default function NotificationDropdown() {
+  const router = useRouter();
   const [isOpen, setIsOpen] = useState(false);
-  const [notifications, setNotifications] =
-    useState<NotificationItem[]>(dummyNotifications);
+  const [notifications, setNotifications] = useState<NotificationItem[]>([]);
+  const [dismissedIds, setDismissedIds] = useState<string[]>([]);
 
   const dropdownRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const user = getAuthUser();
+    if (!user?.id) return;
+
+    const controller = new AbortController();
+    getAuditsApi({}, controller.signal)
+      .then((audits) => {
+        setNotifications(buildNotifications(audits));
+      })
+      .catch(() => {
+        // Silently ignore background notification fetch errors
+      });
+
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     function handleClickOutside(event: MouseEvent) {
@@ -68,24 +111,24 @@ export default function NotificationDropdown() {
     };
   }, []);
 
-  function handleMarkAsRead(id: number) {
-    // Simulasi: karena list hanya menampilkan unread,
-    // setelah ditandai dibaca, item langsung dihapus dari list.
-    setNotifications((prevNotifications) =>
-      prevNotifications.filter((notification) => notification.id !== id),
-    );
+  const visibleNotifications = notifications.filter(
+    (item) => !dismissedIds.includes(item.id),
+  );
+
+  function handleMarkAsRead(id: string) {
+    setDismissedIds((prev) => [...prev, id]);
   }
 
-  function handleView(id: number) {
-    console.log("View notification:", id);
+  function handleView(item: NotificationItem) {
     setIsOpen(false);
+    router.push(item.href);
   }
 
   return (
     <div ref={dropdownRef} className={`dropdown ${isOpen ? "show" : ""}`}>
       <button
         type="button"
-        className="notification-toggle p-0 mr-2 btn"
+        className="notification-toggle p-0 mr-2 btn position-relative"
         aria-haspopup="true"
         aria-expanded={isOpen}
         onClick={() => setIsOpen((prev) => !prev)}
@@ -94,6 +137,14 @@ export default function NotificationDropdown() {
           <span className="icon-wrapper-bg bg-light" />
           <i className="lnr lnr-alarm text-primary" />
         </span>
+        {visibleNotifications.length > 0 && (
+          <span
+            className="badge badge-pill badge-danger position-absolute"
+            style={{ top: -2, right: 0, fontSize: 10, padding: "2px 5px" }}
+          >
+            {visibleNotifications.length}
+          </span>
+        )}
       </button>
 
       <div
@@ -109,7 +160,7 @@ export default function NotificationDropdown() {
             <div className="menu-header-content text-white">
               <h5 className="menu-header-title">Notifications</h5>
               <h6 className="menu-header-subtitle">
-                {notifications.length} unread notification
+                {visibleNotifications.length} actionable notification
               </h6>
             </div>
           </div>
@@ -118,17 +169,17 @@ export default function NotificationDropdown() {
         <div
           className="scroll-area-xs notification-scroll-area"
           style={{
-            maxHeight: notifications.length > 0 ? 360 : "auto",
+            maxHeight: visibleNotifications.length > 0 ? 360 : "auto",
           }}
         >
           <div
             className="scrollbar-container p-2"
             style={{
-              maxHeight: notifications.length > 0 ? 360 : "none",
-              overflowY: notifications.length > 2 ? "auto" : "visible",
+              maxHeight: visibleNotifications.length > 0 ? 360 : "none",
+              overflowY: visibleNotifications.length > 2 ? "auto" : "visible",
             }}
           >
-            {notifications.map((item) => (
+            {visibleNotifications.map((item) => (
               <div
                 key={item.id}
                 className="card mb-2 shadow-sm border-0 notification-card"
@@ -177,7 +228,7 @@ export default function NotificationDropdown() {
                           <button
                             type="button"
                             className="btn btn-primary btn-sm"
-                            onClick={() => handleView(item.id)}
+                            onClick={() => handleView(item)}
                           >
                             View
                           </button>
@@ -189,7 +240,7 @@ export default function NotificationDropdown() {
               </div>
             ))}
 
-            {notifications.length === 0 && (
+            {visibleNotifications.length === 0 && (
               <div className="text-center text-muted p-3">
                 Tidak ada notifikasi.
               </div>

@@ -19,14 +19,14 @@ export interface AuditPermissions {
 export interface AuditListItem {
   id: number;
   title: string;
-  isoStandardId: number;
-  isoStandard: string;
-  departmentId: number;
-  department: string;
+  isoStandardId: number | null;
+  isoStandard: string | null;
+  departmentId: number | null;
+  department: string | null;
   auditors: AuditParticipant[];
   auditees: AuditParticipant[];
   auditDate: string;
-  auditTime: string;
+  auditTime: string | null;
   status: string;
   displayStatus: string;
   isStarted: boolean;
@@ -37,17 +37,43 @@ export interface AuditAttachment {
   id: number;
   name: string;
   mimeType: string;
-  size: number;
+  size: number | null;
   url: string;
 }
 
 export interface AuditImprovement {
   id: number;
-  completionDate: string;
-  causeAnalysis: string;
-  correctiveAction: string;
+  completionDate: string | null;
+  causeAnalysis: string | null;
+  correctiveAction: string | null;
   attachments: AuditAttachment[];
   reviewDecision: AuditReviewDecision | null;
+}
+
+export interface AuditFindingItem {
+  id: number;
+  auditId: number;
+  auditTitle: string;
+  auditDate: string;
+  departmentId: number | null;
+  department: string | null;
+  isoStandardId: number | null;
+  isoStandard: string | null;
+  category: string;
+  finding: string;
+  picId: number | null;
+  auditee: string | null;
+  auditor: string;
+  status: string;
+}
+
+export interface AuditFindingFilters {
+  startPeriod?: string;
+  endPeriod?: string;
+  departmentId?: number;
+  isoStandardId?: number;
+  category?: string;
+  status?: string;
 }
 
 export interface AuditChecksheetItem {
@@ -187,24 +213,33 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
 
+function isNullablePositiveId(value: unknown): value is number | null {
+  return (
+    value === null ||
+    (typeof value === "number" && Number.isInteger(value) && value > 0)
+  );
+}
+
 function isAuditListItem(value: unknown): value is AuditListItem {
   if (!isRecord(value)) return false;
 
-  const textFields = [
-    "title",
-    "isoStandard",
-    "department",
-    "auditDate",
-    "auditTime",
-    "status",
-    "displayStatus",
-  ];
-  if (textFields.some((field) => typeof value[field] !== "string"))
+  if (
+    ["title", "auditDate", "status", "displayStatus"].some(
+      (field) => typeof value[field] !== "string",
+    )
+  )
     return false;
   if (
-    [value.id, value.isoStandardId, value.departmentId].some(
-      (id) => typeof id !== "number" || !Number.isInteger(id) || id <= 0,
+    ["isoStandard", "department", "auditTime"].some(
+      (field) => !isNullableString(value[field]),
     )
+  )
+    return false;
+  if (typeof value.id !== "number" || !Number.isInteger(value.id) || value.id <= 0)
+    return false;
+  if (
+    !isNullablePositiveId(value.isoStandardId) ||
+    !isNullablePositiveId(value.departmentId)
   )
     return false;
   if (typeof value.isStarted !== "boolean") return false;
@@ -249,9 +284,10 @@ function isAuditAttachment(value: unknown): value is AuditAttachment {
     value.id > 0 &&
     typeof value.name === "string" &&
     typeof value.mimeType === "string" &&
-    typeof value.size === "number" &&
-    Number.isFinite(value.size) &&
-    value.size >= 0 &&
+    (value.size === null ||
+      (typeof value.size === "number" &&
+        Number.isFinite(value.size) &&
+        value.size >= 0)) &&
     typeof value.url === "string"
   );
 }
@@ -263,8 +299,8 @@ function isAuditImprovement(value: unknown): value is AuditImprovement | null {
     typeof value.id === "number" &&
     Number.isInteger(value.id) &&
     value.id > 0 &&
-    ["completionDate", "causeAnalysis", "correctiveAction"].every(
-      (key) => typeof value[key] === "string",
+    ["completionDate", "causeAnalysis", "correctiveAction"].every((key) =>
+      isNullableString(value[key]),
     ) &&
     Array.isArray(value.attachments) &&
     value.attachments.every(isAuditAttachment) &&
@@ -389,6 +425,45 @@ export async function getAuditsApi(
   }
 
   return data;
+}
+
+export async function getAuditFindingsApi(
+  filters: AuditFindingFilters = {},
+  signal?: AbortSignal,
+): Promise<AuditFindingItem[]> {
+  const params = new URLSearchParams();
+
+  if (filters.startPeriod?.trim())
+    params.set("StartPeriod", filters.startPeriod.trim());
+  if (filters.endPeriod?.trim())
+    params.set("EndPeriod", filters.endPeriod.trim());
+  if (filters.departmentId !== undefined) {
+    validateId(filters.departmentId, "ID department");
+    params.set("DepartmentId", String(filters.departmentId));
+  }
+  if (filters.isoStandardId !== undefined) {
+    validateId(filters.isoStandardId, "ID standar ISO");
+    params.set("IsoStandardId", String(filters.isoStandardId));
+  }
+  if (filters.category?.trim())
+    params.set("Category", filters.category.trim());
+  if (filters.status?.trim()) params.set("Status", filters.status.trim());
+
+  const query = params.toString();
+  const res = await fetch(
+    `${AUDIT_API_URL}/findings${query ? `?${query}` : ""}`,
+    {
+      method: "GET",
+      headers: getAuditHeaders(),
+      cache: "no-store",
+      signal,
+    },
+  );
+
+  return parseApiResponse<AuditFindingItem[]>(
+    res,
+    "Gagal memuat daftar temuan audit.",
+  );
 }
 
 export async function getAuditByIdApi(

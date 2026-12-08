@@ -1,12 +1,13 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import Navbar from "@/components/layouts/Navbar";
 import Sidebar from "@/components/layouts/Sidebar";
 import Footer from "@/components/layouts/Footer";
 import PageBlockLoading from "@/components/common/PageBlockLoading";
 import Select2Initializer from "@/components/common/Select2Initializer";
+import { getAuthUser } from "@/lib/auth";
 
 export default function SystemLayout({
   children,
@@ -14,11 +15,22 @@ export default function SystemLayout({
   children: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const router = useRouter();
 
   const [sidebarClosed, setSidebarClosed] = useState(false);
   const [isPageLoading, setIsPageLoading] = useState(false);
+  const [authChecked, setAuthChecked] = useState(false);
 
   const loadingTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const user = getAuthUser();
+    if (!user?.id) {
+      router.replace("/login");
+      return;
+    }
+    setAuthChecked(true);
+  }, [pathname, router]);
 
   useEffect(() => {
     if (loadingTimerRef.current) {
@@ -39,6 +51,10 @@ export default function SystemLayout({
       }
     };
   }, [pathname]);
+
+  if (!authChecked) {
+    return <PageBlockLoading show={true} />;
+  }
 
   return (
     <>
