@@ -1,3 +1,5 @@
+using Aldis.Api.Security;
+using Aldis.Application.Interfaces.Repositories;
 using Aldis.Application.Interfaces.Services;
 using Aldis.Contracts.Common;
 using Aldis.Contracts.Users;
@@ -10,15 +12,25 @@ namespace Aldis.Api.Controllers;
 public class UserController : ControllerBase
 {
     private readonly IUserService _userService;
+    private readonly ICurrentUserService _currentUserService;
+    private readonly IUserRepository _userRepository;
 
-    public UserController(IUserService userService)
+    public UserController(
+        IUserService userService,
+        ICurrentUserService currentUserService,
+        IUserRepository userRepository)
     {
         _userService = userService;
+        _currentUserService = currentUserService;
+        _userRepository = userRepository;
     }
 
     [HttpGet]
     public async Task<ActionResult<ApiResponse<IEnumerable<UserResponse>>>> GetAll(CancellationToken cancellationToken)
     {
+        if (await this.EnsureAuthenticatedAsync(_currentUserService, _userRepository, cancellationToken) is { } authError)
+            return authError;
+
         var result = await _userService.GetAllUsersAsync(cancellationToken);
         return Ok(result);
     }
@@ -26,6 +38,9 @@ public class UserController : ControllerBase
     [HttpGet("{id:int}")]
     public async Task<ActionResult<ApiResponse<UserResponse>>> GetById(int id, CancellationToken cancellationToken)
     {
+        if (await this.EnsureAuthenticatedAsync(_currentUserService, _userRepository, cancellationToken) is { } authError)
+            return authError;
+
         var result = await _userService.GetUserByIdAsync(id, cancellationToken);
         if (!result.Success)
             return NotFound(result);
@@ -36,6 +51,9 @@ public class UserController : ControllerBase
     [HttpPost]
     public async Task<ActionResult<ApiResponse<int>>> Create([FromBody] CreateUserRequest request, CancellationToken cancellationToken)
     {
+        if (await this.EnsureAdministratorAsync(_currentUserService, _userRepository, cancellationToken) is { } authError)
+            return authError;
+
         var result = await _userService.CreateUserAsync(request, cancellationToken);
         if (!result.Success)
             return BadRequest(result);
@@ -46,6 +64,9 @@ public class UserController : ControllerBase
     [HttpPut("{id:int}")]
     public async Task<ActionResult<ApiResponse<bool>>> Update(int id, [FromBody] UpdateUserRequest request, CancellationToken cancellationToken)
     {
+        if (await this.EnsureAdministratorAsync(_currentUserService, _userRepository, cancellationToken) is { } authError)
+            return authError;
+
         var result = await _userService.UpdateUserAsync(id, request, cancellationToken);
         if (!result.Success)
             return BadRequest(result);
@@ -56,6 +77,9 @@ public class UserController : ControllerBase
     [HttpDelete("{id:int}")]
     public async Task<ActionResult<ApiResponse<bool>>> Delete(int id, [FromQuery] string? updateBy, CancellationToken cancellationToken)
     {
+        if (await this.EnsureAdministratorAsync(_currentUserService, _userRepository, cancellationToken) is { } authError)
+            return authError;
+
         var result = await _userService.DeleteUserAsync(id, updateBy ?? "system", cancellationToken);
         if (!result.Success)
             return BadRequest(result);

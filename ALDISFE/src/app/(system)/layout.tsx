@@ -12,6 +12,8 @@ import {
   getAuthToken,
   getAuthUser,
   getMeApi,
+  isAdministrator,
+  isAdminOnlyRoute,
   isTokenExpired,
   saveAuthSession,
 } from "@/lib/auth";
@@ -44,6 +46,10 @@ export default function SystemLayout({
       .then((freshUser) => {
         if (cancelled) return;
         saveAuthSession(token, freshUser);
+        if (isAdminOnlyRoute(pathname) && !isAdministrator(freshUser)) {
+          router.replace("/dashboard");
+          return;
+        }
         setAuthChecked(true);
       })
       .catch(() => {

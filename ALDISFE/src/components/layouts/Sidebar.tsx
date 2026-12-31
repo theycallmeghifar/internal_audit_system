@@ -2,9 +2,11 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
+import { getAuthUser, isAdministrator } from "@/lib/auth";
 
 export default function Sidebar() {
   const pathname = usePathname();
+  const isAdmin = isAdministrator(getAuthUser());
 
   function isActive(href: string) {
     if (href === "/dashboard") {
@@ -43,37 +45,41 @@ export default function Sidebar() {
               </Link>
             </li>
 
-            <li className="app-sidebar__heading">User Setting</li>
+            {isAdmin && (
+              <>
+                <li className="app-sidebar__heading">User Setting</li>
 
-            <li>
-              <Link href="/user" className={activeClass("/user")}>
-                <i className="metismenu-icon pe-7s-users" />
-                Users
-              </Link>
-            </li>
+                <li>
+                  <Link href="/user" className={activeClass("/user")}>
+                    <i className="metismenu-icon pe-7s-users" />
+                    Users
+                  </Link>
+                </li>
 
-            <li className="app-sidebar__heading">Master Data</li>
+                <li className="app-sidebar__heading">Master Data</li>
 
-            <li>
-              <Link href="/department" className={activeClass("/department")}>
-                <i className="metismenu-icon pe-7s-network" />
-                Departments
-              </Link>
-            </li>
+                <li>
+                  <Link href="/department" className={activeClass("/department")}>
+                    <i className="metismenu-icon pe-7s-network" />
+                    Departments
+                  </Link>
+                </li>
 
-            <li>
-              <Link href="/category" className={activeClass("/category")}>
-                <i className="metismenu-icon pe-7s-copy-file" />
-                ISO Categories
-              </Link>
-            </li>
+                <li>
+                  <Link href="/category" className={activeClass("/category")}>
+                    <i className="metismenu-icon pe-7s-copy-file" />
+                    ISO Categories
+                  </Link>
+                </li>
 
-            <li>
-              <Link href="/standard" className={activeClass("/standard")}>
-                <i className="metismenu-icon pe-7s-file" />
-                ISO Standard
-              </Link>
-            </li>
+                <li>
+                  <Link href="/standard" className={activeClass("/standard")}>
+                    <i className="metismenu-icon pe-7s-file" />
+                    ISO Standard
+                  </Link>
+                </li>
+              </>
+            )}
 
             <li className="app-sidebar__heading">Audit</li>
 

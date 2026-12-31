@@ -2,6 +2,30 @@
 
 ## Latest checkpoint — application change
 - Application: ALDIS
+- Feature / Scope: RBAC menu, route & master data/activity log (`Administrator` vs `User`)
+- Planner Reference / Revision: ALDIS-RBAC-001 Rev.01
+- Active Baseline / Confirmed Delta: ALDIS-BL-001 + `ALDIS-USR-ROLE-001` + `ALDIS-SESSION-001` + delta RBAC FE/BE
+- Stage / Progress / Status: Stage 01–03 selesai (3/3) | `IMPLEMENTED` (menunggu restart `Aldis.Api`, uji runtime, dan konfirmasi CLOSED)
+- Changes (path + class/method + Add/Replace/Remove + anchor):
+  - `CREATE` `ALDISBE/src/Aldis.Api/Security/ControllerAuthExtensions.cs`: `EnsureAuthenticatedAsync` (`401`) & `EnsureAdministratorAsync` (`401`/`403`).
+  - `MODIFY` `UserController.cs`, `DepartmentController.cs`, `IsoCategoryController.cs`, `IsoStandardController.cs`: `GET` wajib login (`401`); `POST`/`PUT`/`DELETE` wajib `Administrator` (`403`).
+  - `MODIFY` `ActivityLogController.cs`: `GET` & `POST` wajib login (`401`).
+  - `MODIFY` `ALDISFE/src/lib/auth.ts`: `Add` `ADMIN_ONLY_ROUTES`, `isAdministrator`, `isAdminOnlyRoute`.
+  - `MODIFY` `ALDISFE/src/components/layouts/Sidebar.tsx`: sembunyikan `User Setting` & `Master Data` untuk non-`Administrator`.
+  - `MODIFY` `ALDISFE/src/app/(system)/layout.tsx`: redirect non-`Administrator` dari `ADMIN_ONLY_ROUTES` ke `/dashboard`.
+- Approved BR / Technical Decisions (IDs): `BR-RBAC-01` s.d. `BR-RBAC-05`. `GET` master data tetap dibuka untuk user login karena filter/label di `Dashboard`, `Audit`, dan `Findings`.
+- Validation (command/scenario + actual result + evidence source):
+  - `ALDISBE`: 5/6 project berhasil compile; `Aldis.Api` 0 error kompilasi namun copy DLL gagal (`MSB3027`/`MSB3021`) karena proses API lama sedang berjalan.
+  - `ALDISFE`: `npm run build` exit code 0 (20/20 static pages).
+  - Uji runtime & automated test: belum dijalankan.
+- Outstanding / Blockers / Unverified assumptions:
+  - Restart `Aldis.Api` diperlukan agar perubahan `ALDIS-SESSION-001` dan `ALDIS-RBAC-001` aktif.
+  - Aturan hak akses detail di menu **Audit** (Tahap 2: larangan Start Audit, Fill Improvement, Review Improvement bagi `Administrator`, dan akses penugasan bagi `User`) menunggu penjelasan user.
+- Next Action: restart `Aldis.Api`, uji runtime `Administrator` & `User`, konfirmasi CLOSED, lalu lanjut assessment Tahap 2 (hak akses detail menu Audit).
+- Required Files: none.
+
+## Previous checkpoint — application change
+- Application: ALDIS
 - Feature / Scope: Session user login hardening (BE JWT validation, nonaktifkan fallback X-User-Id, GET /api/auth/me, FE session guard & 401 redirect)
 - Planner Reference / Revision: ALDIS-SESSION-001 Rev.01
 - Active Baseline / Confirmed Delta: ALDIS-BL-001 + delta `ALDIS-USR-ROLE-001` + delta session FE/BE

@@ -4,7 +4,7 @@ Baseline: ALDIS-BL-001 | Planner: ALDIS-AKB-001 Rev.01 | AKB v1.0.0 | Stage 07 s
 
 ## Scope dan business rules
 
-ActivityLogService menyediakan GetActivityLogsAsync dan CreateActivityLogAsync; activity description wajib. Repository menggunakan sp_get_activity_logs dan sp_create_activity_log. AuditService.AddLog menambahkan ActivityLogEntity dengan user ID, activity dipotong 255 karakter, timestamp dan fullname. Audit mutation dan log menggunakan SaveChangesAsync yang sama. Jangan menganggap semua log immutable atau seluruh perubahan tercatat tanpa verifikasi.
+ActivityLogService menyediakan GetActivityLogsAsync dan CreateActivityLogAsync; activity description wajib. Repository menggunakan sp_get_activity_logs dan sp_create_activity_log. AuditService.AddLog menambahkan ActivityLogEntity dengan user ID, activity dipotong 255 karakter, timestamp dan fullname. Audit mutation dan log menggunakan SaveChangesAsync yang sama. Jangan menganggap semua log immutable atau seluruh perubahan tercatat tanpa verifikasi. Berdasarkan `ALDIS-RBAC-001 Rev.01` (`BR-RBAC-05`), endpoint `ActivityLogController` wajib login (`401`) dan dapat diakses oleh `Administrator` maupun `User`.
 
 ## Technical flow
 

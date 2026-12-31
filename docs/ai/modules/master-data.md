@@ -4,7 +4,7 @@ Baseline: ALDIS-BL-001 | Planner: ALDIS-AKB-001 Rev.01 | AKB v1.0.0 | Stage 07 s
 
 ## Scope dan business rules
 
-CRUD melalui repository dan PostgreSQL functions. Delete menggunakan is_active=false, bukan hard delete. User membutuhkan employee ID, fullname, email; department membutuhkan code/name; category membutuhkan name; standard membutuhkan code/title. Pertahankan relasi department/user dan standard/category serta metadata audit. Jangan menyimpulkan semua endpoint memiliki authorization hanya dari menu UI. Pada UI kelola data user (`UserClient.tsx`), opsi dropdown dan validasi role dibatasi hanya `Administrator` dan `User` (`ALDIS-USR-ROLE-001 Rev.01`, `BR-USR-ROLE-01`/`BR-USR-ROLE-02`); validasi allowlist role di backend belum diterapkan.
+CRUD melalui repository dan PostgreSQL functions. Delete menggunakan is_active=false, bukan hard delete. User membutuhkan employee ID, fullname, email; department membutuhkan code/name; category membutuhkan name; standard membutuhkan code/title. Pertahankan relasi department/user dan standard/category serta metadata audit. Jangan menyimpulkan semua endpoint memiliki authorization hanya dari menu UI. Pada UI kelola data user (`UserClient.tsx`), opsi dropdown dan validasi role dibatasi hanya `Administrator` dan `User` (`ALDIS-USR-ROLE-001 Rev.01`, `BR-USR-ROLE-01`/`BR-USR-ROLE-02`); validasi allowlist role di backend belum diterapkan. Berdasarkan `ALDIS-RBAC-001 Rev.01`: `GET` pada controller master data wajib login (`401`, masih diizinkan bagi `User` untuk filter/label `Dashboard`/`Audit`/`Findings`), sedangkan `POST`/`PUT`/`DELETE` wajib `Administrator` (`403`); menu/route `/user`, `/department`, `/category`, `/standard` hanya untuk `Administrator`.
 
 ## Technical flow
 

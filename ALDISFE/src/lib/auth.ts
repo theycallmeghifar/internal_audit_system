@@ -57,6 +57,23 @@ export function clearAuthSession() {
   }
 }
 
+export const ADMIN_ONLY_ROUTES = [
+  "/user",
+  "/department",
+  "/category",
+  "/standard",
+] as const;
+
+export function isAdministrator(user: UserProfile | null | undefined): boolean {
+  return user?.role?.trim().toLowerCase() === "administrator";
+}
+
+export function isAdminOnlyRoute(pathname: string): boolean {
+  return ADMIN_ONLY_ROUTES.some(
+    (route) => pathname === route || pathname.startsWith(`${route}/`)
+  );
+}
+
 export function isTokenExpired(token: string): boolean {
   try {
     const parts = token.split(".");
