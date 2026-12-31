@@ -1,6 +1,7 @@
 using Aldis.Application.Interfaces.Services;
 using Aldis.Contracts.Auth;
 using Aldis.Contracts.Common;
+using Aldis.Contracts.Users;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Aldis.Api.Controllers;
@@ -67,6 +68,19 @@ public class AuthController : ControllerBase
         var result = await _authService.ChangePasswordAsync(userId, request, cancellationToken);
         if (!result.Success)
             return BadRequest(result);
+
+        return Ok(result);
+    }
+
+    [HttpGet("me")]
+    public async Task<ActionResult<ApiResponse<UserResponse?>>> Me(CancellationToken cancellationToken)
+    {
+        if (_currentUserService.UserId is not int userId)
+            return Unauthorized(ApiResponse<UserResponse?>.Fail("Sesi pengguna tidak valid. Silakan login kembali.", "UNAUTHORIZED"));
+
+        var result = await _authService.GetCurrentUserAsync(userId, cancellationToken);
+        if (!result.Success)
+            return Unauthorized(result);
 
         return Ok(result);
     }

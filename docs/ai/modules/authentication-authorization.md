@@ -4,7 +4,7 @@ Baseline: ALDIS-BL-001 | Planner: ALDIS-AKB-001 Rev.01 | AKB v1.0.0 | Stage 07 s
 
 ## Scope dan business rules
 
-Login memvalidasi email/password dan menggunakan PasswordHasher serta JwtTokenService. Forgot password mengirim OTP melalui SMTP; verify-otp dan reset-password merupakan operasi terpisah. Reset/change password mensyaratkan minimal 8 karakter dan konfirmasi sama. Change password memeriksa password lama dan user aktif. HeaderCurrentUserService merupakan sumber identity backend; fallback identity merupakan risiko, bukan standar keamanan yang disetujui. Jangan menganggap role UI sebagai enforcement backend.
+Login memvalidasi email/password dan menggunakan PasswordHasher serta JwtTokenService. Forgot password mengirim OTP melalui SMTP; verify-otp dan reset-password merupakan operasi terpisah. Reset/change password mensyaratkan minimal 8 karakter dan konfirmasi sama. Change password memeriksa password lama dan user aktif. HeaderCurrentUserService merupakan sumber identity backend; fallback `X-User-Id` dan query `?userId=` telah dinonaktifkan (`ALDIS-SESSION-001 Rev.01`, `BR-SES-01`). `JwtTokenService.ValidateToken` memvalidasi signature, `exp`, `iss`, dan `aud` (`BR-SES-02`). `GET /api/auth/me` memvalidasi sesi & status aktif user (`BR-SES-03`). Frontend (`auth.ts`, `client.ts`, `layout.tsx`) memeriksa keberadaan/expiry token, memanggil `getMeApi()`, tidak mengirim `X-User-Id`, serta melakukan auto-logout & redirect ke `/login` saat `401` (`BR-SES-04`–`06`). Jangan menganggap role UI sebagai enforcement backend.
 
 ## Technical flow
 
@@ -13,6 +13,7 @@ Frontend client → API client → controller → application service → reposi
 ## API endpoints
 
 - `POST /api/auth/login`
+- `GET /api/auth/me`
 - `POST /api/auth/forgot-password`
 - `POST /api/auth/verify-otp`
 - `POST /api/auth/reset-password`

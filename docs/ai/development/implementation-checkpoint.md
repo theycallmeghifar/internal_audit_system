@@ -2,6 +2,32 @@
 
 ## Latest checkpoint — application change
 - Application: ALDIS
+- Feature / Scope: Session user login hardening (BE JWT validation, nonaktifkan fallback X-User-Id, GET /api/auth/me, FE session guard & 401 redirect)
+- Planner Reference / Revision: ALDIS-SESSION-001 Rev.01
+- Active Baseline / Confirmed Delta: ALDIS-BL-001 + delta `ALDIS-USR-ROLE-001` + delta session FE/BE
+- Stage / Progress / Status: Stage 01–03 selesai (3/3) | `IMPLEMENTED` (menunggu uji runtime & konfirmasi CLOSED oleh user)
+- Changes (path + class/method + Add/Replace/Remove + anchor):
+  - `MODIFY` `ALDISBE/src/Aldis.Application/Services/JwtTokenService.cs`: `ValidateToken` mewajibkan `exp`, serta memvalidasi `iss` & `aud`.
+  - `MODIFY` `ALDISBE/src/Aldis.Api/Security/HeaderCurrentUserService.cs`: `UserId` menghapus fallback `X-User-Id` dan query `?userId=`.
+  - `MODIFY` `ALDISBE/src/Aldis.Application/Interfaces/Services/IAuthService.cs` & `AuthService.cs`: `Add` `GetCurrentUserAsync`.
+  - `MODIFY` `ALDISBE/src/Aldis.Api/Controllers/AuthController.cs`: `Add` `[HttpGet("me")]`.
+  - `MODIFY` `ALDISFE/src/lib/auth.ts`: `Add` `isTokenExpired`, `getMeApi`; hapus header `X-User-Id` & tangani `401` di `changePasswordApi`.
+  - `MODIFY` `ALDISFE/src/lib/api/client.ts`: hapus header `X-User-Id` di `getHeaders`; tangani `401` (clear session & redirect `/login`) di `parseApiResponse`.
+  - `MODIFY` `ALDISFE/src/app/(system)/layout.tsx`: guard memeriksa token, `user.id`, `!isTokenExpired(token)`, dan verifikasi `getMeApi()`.
+- Approved BR / Technical Decisions (IDs): `BR-SES-01` s.d. `BR-SES-06` (APPROVED & IMPLEMENTED). Expiry token tetap 7 hari (`Jwt:ExpiryDays`).
+- Validation (command/scenario + actual result + evidence source):
+  - `ALDISBE`: `dotnet build --no-restore --disable-build-servers -m:1` — 5/6 project berhasil build (0 error kompilasi); `Aldis.Api` gagal copy DLL (`MSB3027`/`MSB3021`) karena proses API sedang berjalan.
+  - `ALDISFE`: `npm run build` — exit code 0 (`Compiled successfully`, `Finished TypeScript`, 20/20 static pages).
+  - Uji runtime & automated test: belum dijalankan.
+- Outstanding / Blockers / Unverified assumptions:
+  - Restart proses `Aldis.Api` diperlukan agar build `Aldis.Api` selesai dan endpoint `GET /api/auth/me` aktif.
+  - Fallback secret JWT hardcoded (K02) dan CORS (K03) tetap di luar scope `ALDIS-SESSION-001`.
+  - Belum diuji manual di browser: login valid, reload `/dashboard`, token expired/rusak, user dinonaktifkan, request tanpa token / `X-User-Id` palsu.
+- Next Action: user restart `Aldis.Api`, lakukan uji runtime session, dan konfirmasi `CLOSED` sebelum lanjut ke implementasi hak akses `Administrator` vs `User`.
+- Required Files: none.
+
+## Previous checkpoint — application change
+- Application: ALDIS
 - Feature / Scope: Dropdown & validasi Role pada kelola data user (FE hanya `Administrator` dan `User`)
 - Planner Reference / Revision: ALDIS-USR-ROLE-001 Rev.01
 - Active Baseline / Confirmed Delta: ALDIS-BL-001 + delta FE `UserClient.tsx`

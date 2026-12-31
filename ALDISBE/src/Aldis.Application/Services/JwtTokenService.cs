@@ -94,6 +94,16 @@ public class JwtTokenService : ITokenService
                 if (DateTimeOffset.UtcNow.ToUnixTimeSeconds() > exp)
                     return null;
             }
+            else
+            {
+                return null;
+            }
+
+            if (!root.TryGetProperty("iss", out var issElement) || issElement.GetString() != _options.Issuer)
+                return null;
+
+            if (!root.TryGetProperty("aud", out var audElement) || audElement.GetString() != _options.Audience)
+                return null;
 
             var userIdStr = root.TryGetProperty("sub", out var subProp) ? subProp.GetString() : null;
             if (!int.TryParse(userIdStr, out var userId))

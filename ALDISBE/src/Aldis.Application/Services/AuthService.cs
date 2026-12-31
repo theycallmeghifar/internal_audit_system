@@ -3,6 +3,7 @@ using Aldis.Application.Interfaces.Services;
 using Aldis.Contracts.ActivityLogs;
 using Aldis.Contracts.Auth;
 using Aldis.Contracts.Common;
+using Aldis.Contracts.Users;
 
 namespace Aldis.Application.Services;
 
@@ -104,6 +105,15 @@ public class AuthService : IAuthService
         });
 
         return ApiResponse<LoginResponse>.Ok(response, "Login berhasil.");
+    }
+
+    public async Task<ApiResponse<UserResponse?>> GetCurrentUserAsync(int userId, CancellationToken cancellationToken = default)
+    {
+        var user = await _userRepository.GetUserByIdAsync(userId, cancellationToken);
+        if (user is null || !user.IsActive)
+            return ApiResponse<UserResponse?>.Fail("Sesi pengguna tidak valid atau user sudah tidak aktif.", "UNAUTHORIZED");
+
+        return ApiResponse<UserResponse?>.Ok(user);
     }
 
     public async Task<ApiResponse<bool>> ForgotPasswordAsync(ForgotPasswordRequest request, CancellationToken cancellationToken = default)

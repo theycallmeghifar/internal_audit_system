@@ -57,6 +57,45 @@ export function clearAuthSession() {
   }
 }
 
+export function isTokenExpired(token: string): boolean {
+  try {
+    const parts = token.split(".");
+    if (parts.length !== 3) return true;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const padded = base64.padEnd(Math.ceil(base64.length / 4) * 4, "=");
+    const payload = JSON.parse(atob(padded)) as { exp?: unknown };
+    if (typeof payload.exp !== "number") return true;
+    return Date.now() >= payload.exp * 1000;
+  } catch {
+    return true;
+  }
+}
+
+export async function getMeApi(): Promise<UserProfile> {
+  const token = getAuthToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+  };
+  if (token) headers["Authorization"] = `Bearer ${token}`;
+
+  const res = await fetch(`${API_BASE_URL}/api/auth/me`, {
+    method: "GET",
+    headers,
+  });
+
+  if (res.status === 401) {
+    clearAuthSession();
+    throw new Error("Sesi Anda telah berakhir. Silakan login kembali.");
+  }
+
+  const json = await res.json();
+  if (!res.ok || !json.success || !json.data) {
+    throw new Error(json.message || "Gagal memverifikasi sesi pengguna.");
+  }
+
+  return json.data;
+}
+
 export async function loginApi(email: string, password: string): Promise<LoginResult> {
   const res = await fetch(`${API_BASE_URL}/api/auth/login`, {
     method: "POST",
@@ -128,18 +167,24 @@ export async function changePasswordApi(
   confirmPassword: string
 ): Promise<string> {
   const token = getAuthToken();
-  const user = getAuthUser();
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
   };
   if (token) headers["Authorization"] = `Bearer ${token}`;
-  if (user?.id) headers["X-User-Id"] = String(user.id);
 
   const res = await fetch(`${API_BASE_URL}/api/auth/change-password`, {
     method: "POST",
     headers,
     body: JSON.stringify({ currentPassword, newPassword, confirmPassword }),
   });
+
+  if (res.status === 401) {
+    clearAuthSession();
+    if (typeof window !== "undefined") {
+      window.location.replace("/login");
+    }
+    throw new Error("Sesi Anda telah berakhir. Silakan login kembali.");
+  }
 
   const json = await res.json();
   if (!res.ok || !json.success) {

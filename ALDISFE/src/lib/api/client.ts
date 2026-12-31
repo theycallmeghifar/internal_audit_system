@@ -1,4 +1,4 @@
-import { API_BASE_URL, getAuthToken, getAuthUser } from "../auth";
+import { API_BASE_URL, clearAuthSession, getAuthToken } from "../auth";
 
 export function getHeaders(): HeadersInit {
   const headers: HeadersInit = {
@@ -10,11 +10,6 @@ export function getHeaders(): HeadersInit {
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const user = getAuthUser();
-  if (user?.id) {
-    headers["X-User-Id"] = user.id.toString();
-  }
-
   return headers;
 }
 
@@ -23,7 +18,22 @@ export async function parseApiResponse<T>(res: Response, defaultErrorMsg: string
   try {
     json = await res.json();
   } catch {
+    if (res.status === 401) {
+      clearAuthSession();
+      if (typeof window !== "undefined") {
+        window.location.replace("/login");
+      }
+      throw new Error("Sesi Anda telah berakhir. Silakan login kembali.");
+    }
     throw new Error(`${defaultErrorMsg} (HTTP ${res.status})`);
+  }
+
+  if (res.status === 401) {
+    clearAuthSession();
+    if (typeof window !== "undefined") {
+      window.location.replace("/login");
+    }
+    throw new Error(json?.message || "Sesi Anda telah berakhir. Silakan login kembali.");
   }
 
   if (!res.ok || (json && json.success === false)) {

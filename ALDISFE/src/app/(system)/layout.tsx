@@ -7,7 +7,14 @@ import Sidebar from "@/components/layouts/Sidebar";
 import Footer from "@/components/layouts/Footer";
 import PageBlockLoading from "@/components/common/PageBlockLoading";
 import Select2Initializer from "@/components/common/Select2Initializer";
-import { getAuthUser } from "@/lib/auth";
+import {
+  clearAuthSession,
+  getAuthToken,
+  getAuthUser,
+  getMeApi,
+  isTokenExpired,
+  saveAuthSession,
+} from "@/lib/auth";
 
 export default function SystemLayout({
   children,
@@ -24,12 +31,30 @@ export default function SystemLayout({
   const loadingTimerRef = useRef<number | null>(null);
 
   useEffect(() => {
+    const token = getAuthToken();
     const user = getAuthUser();
-    if (!user?.id) {
+    if (!token || !user?.id || isTokenExpired(token)) {
+      clearAuthSession();
       router.replace("/login");
       return;
     }
-    setAuthChecked(true);
+
+    let cancelled = false;
+    getMeApi()
+      .then((freshUser) => {
+        if (cancelled) return;
+        saveAuthSession(token, freshUser);
+        setAuthChecked(true);
+      })
+      .catch(() => {
+        if (cancelled) return;
+        clearAuthSession();
+        router.replace("/login");
+      });
+
+    return () => {
+      cancelled = true;
+    };
   }, [pathname, router]);
 
   useEffect(() => {

@@ -9,6 +9,7 @@ Snapshot: 2026-12-31 | ALDIS-BL-001 | Development; not a deployment certificate.
 - Automated testing confirmed by user; framework, files, commands and results unverified. Historical Next JS chat partial; no blanket approval or closure claims. No post-BL001 application delta confirmed.
 
 ## Active work
+- `ALDIS-SESSION-001 Rev.01` — session user login hardening (BE JWT validation + nonaktifkan fallback `X-User-Id` + `GET /api/auth/me`, FE guard + `401` redirect): **IMPLEMENTED** (menunggu restart `Aldis.Api`, uji runtime, dan konfirmasi CLOSED oleh user).
 - `ALDIS-USR-ROLE-001 Rev.01` — pembatasan dropdown dan validasi role kelola data user (`Administrator`, `User`) di FE (`ALDISFE/src/app/(system)/user/UserClient.tsx`): **CLOSED** (dikonfirmasi user; `npm run build` lulus, lint gagal karena error pre-existing, uji runtime belum dijalankan).
 - `ALDIS-AKB-001 Rev.01` — documentation only. Stages 00–08 completed (02 with accepted historical limitation). All 20 documents consolidated, statically cross-checked and packaged as AKB v1.0.0. Pending user acceptance and installation.
 
