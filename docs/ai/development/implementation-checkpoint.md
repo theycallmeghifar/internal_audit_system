@@ -1,6 +1,27 @@
 # Implementation checkpoint and handoff
 
-## Latest checkpoint — documentation project
+## Latest checkpoint — application change
+- Application: ALDIS
+- Feature / Scope: Dropdown & validasi Role pada kelola data user (FE hanya `Administrator` dan `User`)
+- Planner Reference / Revision: ALDIS-USR-ROLE-001 Rev.01
+- Active Baseline / Confirmed Delta: ALDIS-BL-001 + delta FE `UserClient.tsx`
+- Stage / Progress / Status: Stage 01–02 selesai (2/2) | `CLOSED` (dikonfirmasi user: langsung closed setelah modifikasi)
+- Changes (path + class/method + Add/Replace/Remove + anchor):
+  - `MODIFY` `ALDISFE/src/app/(system)/user/UserClient.tsx`:
+    - `Replace` allowlist di `getUserFormError` (baris 86): `["Administrator", "Auditor", "Auditee", "User"]` → `["Administrator", "User"]`.
+    - `Remove` `<option value="Auditor">Auditor</option>` dan `<option value="Auditee">Auditee</option>` pada `<select id="role">` (baris 691–692 sebelumnya).
+- Approved BR / Technical Decisions (IDs): `BR-USR-ROLE-01`, `BR-USR-ROLE-02` (APPROVED & IMPLEMENTED). `BR-USR-ROLE-03` (validasi allowlist role di backend `UserService`) belum diterapkan (di luar scope minimal FE).
+- Validation (command/scenario + actual result + evidence source):
+  - `ALDISFE`: `npm run lint` → exit code 1 akibat error pre-existing (8869 problems: 1078 errors, 7791 warnings, termasuk `public/assets/js/` dan `react-hooks/set-state-in-effect` pada `UserClient.tsx:132`, `ModalPortal.tsx:20`, `Navbar.tsx:26`); tidak ada error dari baris yang diubah.
+  - `ALDISFE`: `npm run build` → exit code 0 (`Compiled successfully`, `Finished TypeScript`, 20/20 static pages termasuk `/user`).
+  - Manual/runtime UI test & automated test: belum dijalankan.
+- Outstanding / Blockers / Unverified assumptions:
+  - Validasi allowlist role di backend (`UserService.CreateUserAsync`/`UpdateUserAsync`) belum ada; API langsung masih menerima nilai role lain.
+  - Uji manual Add/Edit User di browser belum dilakukan.
+- Next Action: opsional — uji manual menu `/user` di browser dan/atau buat requirement terpisah bila validasi backend (`BR-USR-ROLE-03`) diperlukan.
+- Required Files: none.
+
+## Previous checkpoint — documentation project
 - Application: ALDIS
 - Feature: AI Agent Knowledge Base
 - Planner: ALDIS-AKB-001 Rev.01
